@@ -1071,7 +1071,7 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
       const q=it.quantity, code=text(it.code), end=tail(text(it.code_tail));
       const r=row({name:text(it.name).slice(0,140),spec:text(it.spec).slice(0,100),code:(code||end).slice(0,85),tailOnly:!!(code||end)&&(code.length<=4),
         qty:(typeof q==="number"||typeof q==="string")?String(q):"",shelf:text(it.shelf).slice(0,40),
-        zone:zones.includes(it.zone)?it.zone:"",uncertain:it.uncertain===true||typeof it.code==="number",box:it.box||null});
+        zone:zones.includes(it.zone)?it.zone:"",uncertain:it.uncertain===true||typeof it.code==="number",box:it.box||null,checks:Array.isArray(it.checks)?it.checks.filter(c=>c&&c.label).slice(0,4):[],boxes:it.boxes||null});
       if(text(it.category)&&text(it.category).length<=32)r.category=text(it.category);
       if(it.fragile===true)r.fragileHint=true;
       const hit=riskWords(s).find(w=>wordKey(w)===wordKey(text(it.risk_keyword)));
@@ -2856,7 +2856,15 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
    return fold("原票照片"+(bad?" · 红框 "+bad+" 行待核对，点红框定位":"")+" · "+frames.length+" 张",...frames.map((frame,i)=>{
     const wrap=E("div","photoWrap"),img=E("img","photo");img.src=frame.data;img.alt="原票第 "+(offset+i+1)+" 段";wrap.append(img);
     if(i===0&&draftRows)draftRows.forEach((r,n)=>{if(!r.box)return;const isBad=r.uncertain||!T.whole(r.qty);
-      const b=button("",()=>{const el=document.querySelector('[data-row-id="'+r.id+'"]');el?.scrollIntoView({block:"center",behavior:"smooth"});el?.classList.add("flash");setTimeout(()=>el?.classList.remove("flash"),1600);},"ocrBox"+(isBad?" bad":""));
+      const gotoRow=()=>{const el=document.querySelector('[data-row-id="'+r.id+'"]');el?.scrollIntoView({block:"center",behavior:"smooth"});el?.classList.add("flash");setTimeout(()=>el?.classList.remove("flash"),1600);};
+      const subs=isBad?(r.checks||[]).map(c=>({c,box:r.boxes?.[c.field]})).filter(x=>x.box):[];
+      if(subs.length){ // box only the field to verify, labelled with what/why
+        subs.forEach(({c,box})=>{const b=button("",gotoRow,"ocrBox bad fieldBox");
+          b.dataset.ocrRow=r.id;b.style.left=box.x*100+"%";b.style.top=box.y*100+"%";b.style.width=box.w*100+"%";b.style.height=box.h*100+"%";
+          b.setAttribute("aria-label","第 "+(n+1)+" 行核对"+c.label);
+          b.append(E("span","ocrTag","核对"+({name:"品名",code:"编码",quantity:"件数"}[c.field]||"")));wrap.append(b);});
+        return;}
+      const b=button("",gotoRow,"ocrBox"+(isBad?" bad":""));
       b.dataset.ocrRow=r.id;b.style.left=r.box.x*100+"%";b.style.top=r.box.y*100+"%";b.style.width=r.box.w*100+"%";b.style.height=r.box.h*100+"%";
       b.setAttribute("aria-label","第 "+(n+1)+" 行"+(isBad?"待核对":""));
       if(isBad)b.append(E("span","ocrTag","第"+(n+1)+"行核对"));wrap.append(b);});
@@ -3001,7 +3009,7 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
      el.querySelector("details")&&(el.querySelector("details").open=true);
      el.scrollIntoView({block:"center",behavior:"smooth"});
      el.classList.add("rowFlash");setTimeout(()=>el.classList.remove("rowFlash"),2000);
-     checkLabel.textContent="待核对 "+(checkIdx+1)+" / "+bad.length+" · 第 "+(i+1)+" 行";
+     checkLabel.textContent="待核对 "+(checkIdx+1)+" / "+bad.length+" · 第 "+(i+1)+" 行"+((d.rows[i].checks||[]).length?"："+d.rows[i].checks.map(c=>c.label).join("；"):"");
      return true;}
    function updateCheckNav(c){const bad=badIdxs();checkNav.hidden=!bad.length;
      if(bad.length&&checkIdx<0)checkLabel.textContent="有 "+bad.length+" 行待核对";
@@ -3031,7 +3039,7 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
      const tools=actions(button("🔊 读这一行",()=>{Local.unlock();Local.say("第"+(i+1)+"行，"+(r.name||"待核对商品")+"，"+(T.whole(r.qty)?r.qty+"件":"件数待核对")+"。",true);},"secondary"),
        r.box?button("📍 在原票上定位",()=>{const el=document.querySelector('[data-ocr-row="'+r.id+'"]');if(el){el.closest("details")&&(el.closest("details").open=true);el.scrollIntoView({block:"center",behavior:"smooth"});el.classList.add("flash");setTimeout(()=>el.classList.remove("flash"),1800);}else toast("原票照片不在本页，无法定位。");},"secondary locateBtn"):null);
      box.append(tools);
-     if(isBad)box.append(P("⚠ 这一行需要对照原票"+(r.box?"（点「在原票上定位」看红框）":"")+"。","fine"));rowsWrap.append(box);});}
+     if(isBad)box.append(P("⚠ 核对："+((r.checks||[]).length?r.checks.map(c=>c.label).join("；"):"对照原票确认品名和件数")+(r.box?"（点「在原票上定位」看红框）":"")+"。","fine checkWhy"));rowsWrap.append(box);});}
    rowCards();
    const quick=E("textarea");quick.rows=4;quick.setAttribute("aria-label","粘贴商品行");quick.placeholder="鲜牛奶 | 000328 | 2 | 250 mL | 90 | 冷藏";
    const paste=fold("粘贴多行商品",P("每行依次填品名 | 尾码或全码 | 件数 | 规格 | 货架 | 温区。编码可留空，末三列可省略。"),quick,button("加入这些行",()=>{
@@ -3045,7 +3053,7 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
      if(d.batch){await change(x=>{x.inbox=(x.inbox||[]).filter(v=>v.id!==d.id);});clearReceiptDraft(d);batchReview(null,"",d.entry);return;}
      clearReceiptDraft(d);frames.length=0;close();render();},"btn outline"))),"btn outline");
 const note=control("text",d.packNote||"",300);note.placeholder="如需加冰袋，请在此填写";note.oninput=()=>{d.packNote=note.value.trim();changed()}
- const readout=button("🔊 朗读备注和全部商品",()=>{Local.unlock();const parts=[];const nt=[d.packNote,d.customerNote].filter(Boolean).join("。");if(nt)parts.push("顾客备注。"+nt);d.rows.forEach((r,i)=>parts.push("第"+(i+1)+"行，"+(r.name||"待核对商品")+"，"+(T.whole(r.qty)?r.qty+"件":"件数待核对")));const bad=d.rows.filter(r=>r.uncertain||!T.whole(r.qty)).length;if(bad)parts.push("其中"+bad+"行待核对，已在原票上红框标出");Local.say(parts.join("。")+"。",true);},"secondary");
+ const readout=button("🔊 朗读备注和全部商品",()=>{Local.unlock();const parts=[];const nt=[d.packNote,d.customerNote].filter(Boolean).join("。");if(nt)parts.push("顾客备注。"+nt);d.rows.forEach((r,i)=>parts.push("第"+(i+1)+"行，"+(r.name||"待核对商品")+"，"+(T.whole(r.qty)?r.qty+"件":"件数待核对")));const badRows=d.rows.map((r,i)=>({r,i})).filter(x=>x.r.uncertain||!T.whole(x.r.qty));if(badRows.length)parts.push("其中"+badRows.length+"行待核对："+badRows.map(x=>"第"+(x.i+1)+"行"+((x.r.checks||[]).length?x.r.checks.map(c=>c.label).join("，"):"对照原票")).join("；"));Local.say(parts.join("。")+"。",true);},"secondary");
  const notes=stack(readout,field("打包备注 · 开始和装齐时播报",note),d.customerNote?P("其他备注（也会播报） · "+d.customerNote,"fine"):null);
    host.append(field("小票单号",num),readback,notes,identity,deliveryFields(d.deliveryAt,d.editing?T.get(s,d.editing).start:Date.now(),v=>{d.deliveryAt=v;changed();}),group("receiptTotals",field("票面总件数",total),stats),rowsWrap,
      actions(button("添加商品",()=>{if(d.rows.length>=500)T.fail("一单最多 500 行。");d.rows.push(T.row());rowCards();changed();rowsWrap.lastElementChild?.scrollIntoView({block:"start"});}),button("重新拍票",()=>photoScreen(false,d.entry))),paste,status,ack[0],checkNav,

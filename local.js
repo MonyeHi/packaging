@@ -73,8 +73,26 @@ function parse(lines){
    const name=flushName(),nameList=nameRows;nameRows=[];nameRowsCache=[]
    if(shipped===0){j.skippedZero++;continue}
    const score=Math.min(rows[k].score??1,...nameList.map(r=>r.score??1))
+   // Per-field check reasons + sub-boxes: tell the user WHAT to verify
+   // (品名/编码/件数) and box only that field on the receipt, not the row.
+   const cells=rows[k].cells||[]
+   const codeCell=cells.find(c=>clean(c.text).includes(cm[1]))||cells.find(c=>/\d{8,}/.test(clean(c.text)))
+   const qtyCells=cells.filter(c=>c!==codeCell&&/\d/.test(c.text))
+   const nameScore=nameList.length?Math.min(...nameList.map(r=>r.score??1)):0
+   const boxes=W?{name:nameList.length?boxOf(nameList,W,H):null,
+    code:codeCell?boxOf([{cells:[codeCell]}],W,H):null,
+    quantity:qtyCells.length?boxOf([{cells:qtyCells}],W,H):null}:null
+   const checks=[]
+   if(!name)checks.push({field:"name",label:"品名没读到"})
+   else if(nameScore<.82)checks.push({field:"name",label:"品名可能有错字"})
+   if(cm[1].length<12)checks.push({field:"code",label:"编码不完整，只有"+cm[1].length+"位"})
+   else if(codeCell&&(codeCell.score??1)<.82)checks.push({field:"code",label:"编码可能读错一位"})
+   if(shipped===null)checks.push({field:"quantity",label:"件数没读到"})
+   else if(inferred)checks.push({field:"quantity",label:"件数"+shipped+"是按金额推算的"})
+   else if(ordered!==null&&shipped>ordered)checks.push({field:"quantity",label:"发货"+shipped+"比订量"+ordered+"还多"})
+   else if(qtyCells.length&&Math.min(...qtyCells.map(c=>c.score??1))<.7)checks.push({field:"quantity",label:"件数可能读错"})
    j.items.push({name:name||"待核对商品",code:cm[1],quantity:shipped??"",
-    ordered,uncertain:!name||shipped===null||inferred&&score<.9||score<.82||cm[1].length<12||(ordered!==null&&shipped>ordered),
+    ordered,uncertain:checks.length>0,checks,boxes,
     score:Math.round(score*100)/100,box:W?boxOf([...nameList,rows[k]],W,H):null})
    continue
   }
@@ -86,7 +104,7 @@ function parse(lines){
  let sum=j.items.reduce((a,i)=>a+(+i.quantity||0),0)
  const blanks=j.items.filter(i=>i.quantity==="")
  if(j.total_units!==""&&blanks.length&&+j.total_units-sum===blanks.length){
-  for(const i of blanks){i.quantity=1;i.uncertain=true;i.inferredFromTotal=true}
+  for(const i of blanks){i.quantity=1;i.uncertain=true;i.inferredFromTotal=true;(i.checks??=[]).push({field:"quantity",label:"件数1是按票面总数推算的"})}
   sum=+j.total_units
  }
  j.parsedUnits=sum;j.totalMismatch=j.total_units!==""&&+j.total_units!==sum
@@ -152,7 +170,7 @@ function unlock(){try{ac??=new AudioContext();ac.resume()}catch{}}
 document.addEventListener("pointerdown",unlock,true)
 async function make(text){
  const url=new URL("tts/"+encodeURIComponent(text),location.href)
- let cache;try{cache=await caches.open("pack-voices-3");const res=await cache.match(url);if(res)return new Float32Array(await res.arrayBuffer())}catch{}
+ let cache;try{cache=await caches.open("pack-voices-4");const res=await cache.match(url);if(res)return new Float32Array(await res.arrayBuffer())}catch{}
  const pcm=await new Promise((resolve,reject)=>{
  w??=new Worker("./voice.js",{type:"module"})
  const id=++seq,t=setTimeout(()=>{w?.terminate();w=null;reject(Error("合成超时"))},40000)
