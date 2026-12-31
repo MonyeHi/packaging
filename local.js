@@ -164,14 +164,28 @@ function guide(id,note,end,txt,next){
  if(!flags.has(key)){flags.add(key);get((end?"装齐了，封袋前复核。":"顾客备注。")+note).catch(()=>{});say((end?"装齐了，封袋前复核。":"顾客备注。")+note,true);if(!end)get("装齐了，封袋前复核。"+note).catch(()=>{})}}
  if(txt!==last){if(source?.guideItem)source.stop();last=txt;say(txt);if(next)get(next).catch(()=>{})}
 }
-let status="离线资源准备中…"
+let status="离线资源准备中…",progress=null
 function update(msg){if(status.startsWith("缓存失败 ·")&&msg.startsWith("缓存失败，请"))return;status=msg;const node=document.getElementById("localStatus");if(node)node.textContent=msg}
+function updateProgress(p){
+ progress=p;
+ const pct=p.totalBytes?Math.min(100,Math.floor(p.doneBytes/p.totalBytes*100)):0;
+ const mb=n=>(n/1048576).toFixed(1);
+ const label=p.phase==="完成"?`离线资源已准备好 · ${mb(p.totalBytes)} MB${p.reusedBytes>=p.totalBytes*0.9&&(p.downloadedBytes||0)<p.totalBytes*0.1?"（模型复用，未重新下载）":""}`
+  :`离线资源准备中 ${pct}% · ${mb(p.doneBytes)} / ${mb(p.totalBytes)} MB · ${p.doneFiles}/${p.totalFiles} 个文件${p.file?" · "+p.file:""}`;
+ status=label;
+ const node=document.getElementById("localStatus");if(node)node.textContent=label;
+ const bar=document.getElementById("offlineProgress"),fill=document.getElementById("offlineProgressFill");
+ if(bar&&fill){bar.hidden=false;fill.style.width=pct+"%";bar.setAttribute("aria-valuenow",pct)}
+}
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e})
-navigator.serviceWorker?.addEventListener("message",e=>{if(typeof e.data==="string")update(e.data)})
+navigator.serviceWorker?.addEventListener("message",e=>{
+ if(typeof e.data==="string")update(e.data);
+ else if(e.data?.type==="offline-progress")updateProgress(e.data);
+})
 if("serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").then(reg=>{
  reg.installing?.addEventListener("statechange",e=>{if(e.target.state==="redundant")update("缓存安装失败，请检查空间并刷新")})
- navigator.serviceWorker.ready.then(r=>r.active?.postMessage("check"))
+ navigator.serviceWorker.ready.then(r=>{if(!reg.installing&&!reg.waiting)r.active?.postMessage("check")})
 }).catch(()=>update("未能安装离线缓存，请使用本机 HTTP 服务")) 
 else update("请从 localhost 或 HTTPS 打开")
-return {notes,parse,score,read,recognize,say,guide,get,unlock,stop,warm(){import("./ocr.js").then(m=>m.warm?.()).catch(()=>{})},get enabled(){return enabled},set enabled(x){enabled=x;stop();localStorage.packSpeech=x?"on":"off"},get status(){return status},async install(){if(installPrompt){await installPrompt.prompt();installPrompt=null}else alert("在 Chrome 菜单选择「添加到主屏幕」→「安装」。若无安装选项，请在独立 Chrome 窗口中打开。")}}
+return {notes,parse,score,read,recognize,say,guide,get,unlock,stop,warm(){import("./ocr.js").then(m=>m.warm?.()).catch(()=>{})},get enabled(){return enabled},set enabled(x){enabled=x;stop();localStorage.packSpeech=x?"on":"off"},get status(){return status},get progress(){return progress},async install(){if(installPrompt){await installPrompt.prompt();installPrompt=null}else alert("在 Chrome 菜单选择「添加到主屏幕」→「安装」。若无安装选项，请在独立 Chrome 窗口中打开。")}}
 })()

@@ -3692,13 +3692,17 @@ actions(camera.node,gallery.node),list,status,
 
 function diagnosticsSections(){
  const status=P(Local.status,"fine");status.id="localStatus"
+ const bar=document.createElement("div");bar.id="offlineProgress";bar.setAttribute("role","progressbar");bar.setAttribute("aria-valuemin","0");bar.setAttribute("aria-valuemax","100");bar.style.cssText="height:14px;border-radius:7px;background:#dfe7da;overflow:hidden"
+ const fill=document.createElement("div");fill.id="offlineProgressFill";fill.style.cssText="height:100%;width:0%;background:#14532d;border-radius:7px;transition:width .3s"
+ bar.append(fill)
+ if(Local.progress){const p=Local.progress,pct=p.totalBytes?Math.min(100,Math.floor(p.doneBytes/p.totalBytes*100)):0;fill.style.width=pct+"%";bar.setAttribute("aria-valuenow",pct)}
  const test=P("首次加载模型需要一点时间。","fine");test.id="speechStatus"
  const run=async()=>{test.textContent="正在检查中文模型…"
  try{const c=document.createElement("canvas");c.width=640;c.height=180;const g=c.getContext("2d");g.fillStyle="white";g.fillRect(0,0,640,180);g.fillStyle="black";g.font="36px sans-serif";g.fillText("顾客备注 请加冰袋",30,65);g.fillText("123456789012  2  2",30,130)
  const txt=await Local.read(await new Promise(ok=>c.toBlob(ok)))
  test.textContent="识别结果 · "+(txt.join(" / ")||"未检出文字")
  }catch(e){test.textContent="识别失败 · "+e.message}}
- return {tests:section("离线工作台",stack(status,actions(button("安装应用",Local.install),button("扫码测试",()=>openScan("test"))),actions(button("识别测试",run),button("语音测试",async()=>{Local.unlock();test.textContent="生成中文语音…";try{await Local.get("请加冰袋。");await Local.get("牛奶，两件。");test.textContent="语音已缓存";Local.say("请加冰袋。",true);Local.say("牛奶，两件。",true)}catch(e){test.textContent="语音失败 · "+e.message}})),test,button("拍包装核对商品",photoMatch)))}
+ return {tests:section("离线工作台",stack(status,bar,actions(button("安装应用",Local.install),button("扫码测试",()=>openScan("test"))),actions(button("识别测试",run),button("语音测试",async()=>{Local.unlock();test.textContent="生成中文语音…";try{await Local.get("请加冰袋。");await Local.get("牛奶，两件。");test.textContent="语音已缓存";Local.say("请加冰袋。",true);Local.say("牛奶，两件。",true)}catch(e){test.textContent="语音失败 · "+e.message}})),test,button("拍包装核对商品",photoMatch)))}
 }
 
 
