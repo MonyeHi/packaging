@@ -2,14 +2,14 @@
 // Updating the app only replaces the code cache; model files already on the
 // device are migrated/reused and never re-downloaded unless their size
 // changed (i.e. the model itself was replaced).
-const assets={"NOTICE.txt":48016,"app192.png":4007,"app512.png":3168,"app.webmanifest":416,"code.js":44087,"det.tar":9891840,"det-tiny.tar":1792000,"g2p.js":293298,"index.html":309295,"local.js":20859,"ocr.js":10537181,"ort-wasm-simd-threaded.mjs":20856,"ort-wasm-simd-threaded.wasm":11210254,"rec.tar.0":7106560,"rec.tar.1":7106560,"rec.tar.2":7106560,"rec-tiny.tar":4526080,"voice.js":139651,"voice.json":4433,"zxing_reader.wasm":958792,"voice.onnx.0":9453077,"voice.onnx.1":9453077,"voice.onnx.2":9453077,"voice.onnx.3":9453077,"voice.onnx.4":9453077,"voice.onnx.5":9453077,"voice.onnx.6":9453077,"voice.onnx.7":9453073,"vocoder.onnx":3749714,"lexicon.txt":1363705,"tokens.txt":19591,"matcha-g2p.js":8072};
+const assets={"NOTICE.txt":48016,"app192.png":4007,"app512.png":3168,"app.webmanifest":416,"code.js":44087,"det.tar":9891840,"det-tiny.tar":1792000,"g2p.js":293298,"index.html":309424,"local.js":22052,"ocr.js":10537181,"ort-wasm-simd-threaded.mjs":20856,"ort-wasm-simd-threaded.wasm":11210254,"rec.tar.0":7106560,"rec.tar.1":7106560,"rec.tar.2":7106560,"rec-tiny.tar":4526080,"voice.js":139651,"voice.json":4433,"zxing_reader.wasm":958792,"voice.onnx.0":9453077,"voice.onnx.1":9453077,"voice.onnx.2":9453077,"voice.onnx.3":9453077,"voice.onnx.4":9453077,"voice.onnx.5":9453077,"voice.onnx.6":9453077,"voice.onnx.7":9453073,"vocoder.onnx":3749714,"lexicon.txt":1363705,"tokens.txt":19591,"matcha-g2p.js":8072};
 const models=new Set(["det.tar", "det-tiny.tar", "rec.tar.0", "rec.tar.1", "rec.tar.2", "rec-tiny.tar", "ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs", "zxing_reader.wasm", "ocr.js", "voice.js", "voice.json", "g2p.js", "voice.onnx.0", "voice.onnx.1", "voice.onnx.2", "voice.onnx.3", "voice.onnx.4", "voice.onnx.5", "voice.onnx.6", "voice.onnx.7","vocoder.onnx","lexicon.txt","tokens.txt"]);
 // Model cache name derives from model sizes: a replaced model (size change)
 // gets a fresh cache, but unchanged files are copied over, not re-downloaded.
 const modelTag=[...models].sort().map(f=>f+":"+assets[f]).join("|");
 let mh=0;for(let i=0;i<modelTag.length;i++)mh=(mh*31+modelTag.charCodeAt(i))>>>0;
 const MODEL_CACHE="pp-models-"+mh.toString(16);
-const CODE_CACHE="pp-code-2d55e43b821c";
+const CODE_CACHE="pp-code-45b7d69e59d8";
 const core=["index.html","app.webmanifest","app512.png","app192.png","local.js","code.js"];
 const totalBytes=Object.values(assets).reduce((a,b)=>a+b,0);
 const totalFiles=Object.keys(assets).length;

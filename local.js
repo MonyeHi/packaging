@@ -230,31 +230,68 @@ function fragments(txt){
  return frags
 }
 function prepareSpeech(txt){const token=epoch;setTimeout(()=>{if(token===epoch&&enabled)for(const f of fragments(txt))get(f.text,1).catch(()=>{})},0)}
-function stop(){epoch++;source?.stop();last="";chain=Promise.resolve()}
-function say(txt,important=false){
+// An interrupted or failed phrase is not proof that the packer heard it.
+const heard=new Map()
+let active="",pendingNote=null
+function stop(){
+ epoch++;last="";pendingNote=null;chain=Promise.resolve()
+ const old=source;source=null;old?.stop()
+}
+function say(txt,important=false,onComplete){
  if(!txt)return
  const token=epoch
+ const current=()=>token===epoch&&(important||last===txt)
  return chain=chain.then(async()=>{
- if(token!==epoch||!important&&last!==txt)return
- const frags=fragments(txt)
- const pending=frags.map(f=>get(f.text).catch(()=>null))
- for(let i=0;i<frags.length;i++){
-   const data=await pending[i]
-   if(token!==epoch||!important&&last!==txt)return
-   if(!data)throw Error("语音合成失败")
-   if(!ac||ac.state!=="running")throw Error("请点按屏幕后重播")
-   const buf=ac.createBuffer(1,data.length+Math.round(22050*frags[i].gap),22050);buf.copyToChannel(data,0)
-   const a=source=ac.createBufferSource();a.guideItem=!important;a.buffer=buf;a.connect(ac.destination)
-   await new Promise(ok=>{a.onended=ok;a.start()})
- }
+   if(!current())return
+   const parts=fragments(txt)
+   if(!parts.length)return
+   // Keep at most one phrase of lookahead so jumping to an item never
+   // waits on the rest of a long receipt to synthesize.
+   const load=i=>get(parts[i].text).catch(()=>null)
+   let pending=load(0)
+   for(let i=0;i<parts.length;i++){
+     const data=await pending
+     if(!current())return
+     if(!data)throw Error("语音合成失败")
+     if(!ac||ac.state!=="running")throw Error("请点按屏幕后重播")
+     if(i+1<parts.length)pending=load(i+1)
+     const buf=ac.createBuffer(1,data.length+Math.round(22050*parts[i].gap),22050);buf.copyToChannel(data,0)
+     const a=source=ac.createBufferSource();a.guideItem=!important;a.buffer=buf;a.connect(ac.destination)
+     await new Promise(ok=>{a.onended=ok;a.start()})
+     if(source===a)source=null
+     if(!current())return
+   }
+   onComplete?.()
  }).catch(e=>{const el=document.querySelector("#speechStatus");if(el)el.textContent="语音不可用，请看文字 · "+e.message;else console.warn(e)})
 }
-let active="",flags=new Set()
+function comment(id,note,force=false){
+ if(!note||!id||(!force&&(heard.get(id)===note||pendingNote?.id===id&&pendingNote.note===note)))return
+ const entry=pendingNote={id,note}
+ say("顾客备注。"+note,true,()=>{
+   heard.set(id,note)
+   if(heard.size>500)heard.delete(heard.keys().next().value)
+ })?.finally(()=>{if(pendingNote===entry)pendingNote=null})
+}
+function review(id,note,body,automatic=false){
+ stop()
+ if(automatic&&!enabled)return
+ unlock()
+ comment(id,note,true)
+ say(body,true)
+}
+function finalCheck(id,note){
+ if(!enabled||!note)return
+ unlock()
+ // A second tap while the reminder is playing should not restart it.
+ if(pendingNote?.final&&pendingNote.id===id&&pendingNote.note===note)return
+ stop();active=id
+ const entry=pendingNote={id,note,final:true}
+ say("封袋前，请再核对顾客备注。"+note,true)?.finally(()=>{if(pendingNote===entry)pendingNote=null})
+}
 function guide(id,note,end,txt,next){
  if(id!==active){stop();active=id}
  if(!enabled||!id||ac?.state!=="running")return
- if(note){let key="note:"+id+":"+end+":"+note
- if(!flags.has(key)){flags.add(key);say((end?"装齐了，封袋前复核。":"顾客备注。")+note,true);if(!end)prepareSpeech("装齐了，封袋前复核。"+note)}}
+ if(note&&!end)comment(id,note)
  if(txt!==last){if(source?.guideItem)source.stop();last=txt;say(txt);if(next)prepareSpeech(next)}
 }
 let status="离线资源准备中…",progress=null
@@ -292,5 +329,5 @@ function preload(){if(preloaded)return;preloaded=true;
  const idle=window.requestIdleCallback||(f=>setTimeout(f,1500));
  idle(async()=>{for(const t of ["请拣","防碎打包",...common]){if(!enabled||document.hidden)return;await get(t,2).catch(()=>{});}});
 }
-return {notes,parse,score,read,recognize,say,guide,get,unlock,stop,preload,warm(){import("./ocr.js").then(m=>m.warm?.()).catch(()=>{})},get enabled(){return enabled},set enabled(x){enabled=x;stop();localStorage.packSpeech=x?"on":"off"},get status(){return status},get progress(){return progress},async install(){if(installPrompt){await installPrompt.prompt();installPrompt=null}else alert("在 Chrome 菜单选择「添加到主屏幕」→「安装」。若无安装选项，请在独立 Chrome 窗口中打开。")}}
+return {notes,parse,score,read,recognize,say,review,finalCheck,guide,get,unlock,stop,preload,warm(){import("./ocr.js").then(m=>m.warm?.()).catch(()=>{})},get enabled(){return enabled},set enabled(x){enabled=x;stop();localStorage.packSpeech=x?"on":"off"},get status(){return status},get progress(){return progress},async install(){if(installPrompt){await installPrompt.prompt();installPrompt=null}else alert("在 Chrome 菜单选择「添加到主屏幕」→「安装」。若无安装选项，请在独立 Chrome 窗口中打开。")}}
 })()
