@@ -120,12 +120,25 @@ async function read(file,fast){
 }
 async function recognize(data,signal,multi,part){
  const blob=await(await fetch(data)).blob();
- // Fast pass (PP-OCRv6 tiny): accept only when quantities reconcile with the
- // printed total and few rows are uncertain; otherwise re-read with small.
+ // Fast pass (PP-OCRv6 tiny): accept when the parse is structurally complete
+ // and quantities reconcile with the printed total. Do NOT gate on
+ // item.uncertain: it includes score<.82, and tiny scores sit below that on
+ // most rows even when codes/quantities are right (measured 15-16 of 16 rows
+ // uncertain on a receipt whose 16/16 units reconciled), so the old gate
+ // upgraded almost every receipt and paid tiny+small in series. Uncertain
+ // rows stay flagged for the check UI. Require a printed total: without one
+ // totalMismatch is false even if rows were missed.
  try{
   const fast=parse(await read(blob,true));signal.throwIfAborted();
-  const bad=fast.items.filter(i=>i.uncertain).length;
-  if(fast.items.length&&!fast.totalMismatch&&bad<=2){fast.fastPass=true;return fast;}
+  const structural=fast.items.filter(i=>i.quantity===""||!i.name||i.name==="待核对商品"||i.code.length<10).length;
+  const garbled=fast.items.filter(i=>i.score<.6).length;
+  if(fast.items.length>=3&&fast.number&&fast.total_units!==""&&!fast.totalMismatch
+     &&structural===0&&garbled<=Math.ceil(fast.items.length/4)){fast.fastPass=true;
+     // Build small sessions now (idle, after this receipt) so a later receipt
+     // that does need the upgrade does not pay fetch+untar+session-create
+     // inside recognize(). Not during warm(): that competed with tiny.
+     import("./ocr.js").then(m=>m.warmSmall?.()).catch(()=>{});
+     return fast;}
  }catch(e){if(e.name==="AbortError")throw e;}
  const lines=await read(blob);signal.throwIfAborted()
  const j=parse(lines)
@@ -139,7 +152,7 @@ function unlock(){try{ac??=new AudioContext();ac.resume()}catch{}}
 document.addEventListener("pointerdown",unlock,true)
 async function make(text){
  const url=new URL("tts/"+encodeURIComponent(text),location.href)
- let cache;try{cache=await caches.open("pack-voices-2");const res=await cache.match(url);if(res)return new Float32Array(await res.arrayBuffer())}catch{}
+ let cache;try{cache=await caches.open("pack-voices-3");const res=await cache.match(url);if(res)return new Float32Array(await res.arrayBuffer())}catch{}
  const pcm=await new Promise((resolve,reject)=>{
  w??=new Worker("./voice.js",{type:"module"})
  const id=++seq,t=setTimeout(()=>{w?.terminate();w=null;reject(Error("合成超时"))},40000)
@@ -160,7 +173,7 @@ function say(txt,important=false){
  if(token!==epoch||!important&&last!==txt)return
  const segs=txt.split(/(?<=[。！？；])/).map(x=>x.trim()).filter(Boolean);
  const parts=[];for(const seg of segs){parts.push(await get(seg));if(token!==epoch)return;}
- const gap=Math.round(22050*.38),data=new Float32Array(parts.reduce((a,p)=>a+p.length,0)+gap*Math.max(0,parts.length-1));
+ const gap=Math.round(22050*.25),data=new Float32Array(parts.reduce((a,p)=>a+p.length,0)+gap*Math.max(0,parts.length-1));
  let off=0;for(const p of parts){data.set(p,off);off+=p.length+gap;}
  if(token!==epoch||!important&&last!==txt)return
  if(!ac||ac.state!=="running")throw Error("请点按屏幕后重播")

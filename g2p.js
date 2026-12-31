@@ -10,8 +10,8 @@ for(const part of PHR.split(";")){const i=part.indexOf(":");phraseMap.set(part.s
 const INITIALS=["zh","ch","sh","b","p","m","f","d","t","n","l","g","k","h","j","q","x","r","z","c","s","y","w"];
 const ID={"_":0,"^":1,"$":2,"Ø":3,b:4,p:5,m:6,f:7,d:8,t:9,n:10,l:11,g:12,k:13,h:14,j:15,q:16,x:17,zh:18,ch:19,sh:20,r:21,z:22,c:23,s:24,y:25,w:26,a:27,o:28,e:29,ai:30,ei:31,ao:32,ou:33,an:34,en:35,ang:36,eng:37,ong:38,i:39,ia:40,ie:41,iao:42,iu:43,ian:44,"in":45,iang:46,ing:47,iong:48,u:49,ua:50,uo:51,uai:52,ui:53,uan:54,un:55,uang:56,ueng:57,v:58,ve:59,van:60,vn:61,er:62,ue:63,"1":64,"2":65,"3":66,"4":67,"5":68,"。":69,".":69,"？":70,"?":70,"！":71,"!":71,"—":72,"…":72,"、":72,"，":72,",":72,"：":72,":":72,"；":72,";":72," ":72};
 const GROUP_END=new Set(["1","2","3","4","5","。",".","？","?","！","!","—","…","、","，",",","：",":","；",";"," "]);
-const DIGITS=["ling2","yi1","er4","san1","si4","wu3","liu4","qi1","ba1","jiu3"];
-function numWords(n){
+export const DIGITS=["ling2","yi1","er4","san1","si4","wu3","liu4","qi1","ba1","jiu3"];
+export function numWords(n){
  if(n.includes(".")){const[a,b]=n.split(".");return[...numWords(a),"dian3",...[...b].map(d=>DIGITS[+d])];}
  let v=parseInt(n,10);if(!Number.isFinite(v))return[];
  if(v===0)return["ling2"];
@@ -25,8 +25,8 @@ function numWords(n){
   if(inSec===0&&sec)out.push(big[sec]);}
  return out;
 }
-const LETTERS={a:"ei1",b:"bi4",c:"xi1",d:"di4",e:"yi1",f:"ai2",g:"ji4",h:"ai2",i:"ai4",j:"jie1",k:"kei1",l:"ai2",m:"ai2",n:"en1",o:"ou1",p:"pi1",q:"qiu1",r:"a1",s:"ai2",t:"ti4",u:"you1",v:"wei1",w:"da4",x:"ai2",y:"wai1",z:"zei1"};
-function normalize(text){
+export const LETTERS={a:"ei1",b:"bi4",c:"xi1",d:"di4",e:"yi1",f:"ai2",g:"ji4",h:"ai2",i:"ai4",j:"jie1",k:"kei1",l:"ai2",m:"ai2",n:"en1",o:"ou1",p:"pi1",q:"qiu1",r:"a1",s:"ai2",t:"ti4",u:"you1",v:"wei1",w:"da4",x:"ai2",y:"wai1",z:"zei1"};
+export function normalize(text){
  let t=text.normalize("NFKC")
   .replace(/(-?\d+(?:\.\d+)?)\s*(?:°\s*C|℃)/gi,"$1摄氏度")
   .replace(/(-?\d+(?:\.\d+)?)\s*%/g,"百分之$1")

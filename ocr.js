@@ -113,14 +113,15 @@ async function make(detName,detFile,recName,recFile){
 }
 async function vh(I){
  ocrSmallP??=make("PP-OCRv6_small_det","det.tar","PP-OCRv6_small_rec","rec.tar").catch(F=>{throw ocrSmallP=null,F});
- return (await (await ocrSmallP).predict(I,{text_det_limit_side_len:1600}))[0];
+ return (await (await ocrSmallP).predict(I,{text_det_limit_side_len:1600,text_det_limit_type:"max"}))[0];
 }
 async function readFast(I){
  ocrFastP??=make("PP-OCRv6_tiny_det","det-tiny.tar","PP-OCRv6_tiny_rec","rec-tiny.tar").catch(F=>{throw ocrFastP=null,F});
- return (await (await ocrFastP).predict(I,{text_det_limit_side_len:1600}))[0];
+ return (await (await ocrFastP).predict(I,{text_det_limit_side_len:1600,text_det_limit_type:"max"}))[0];
 }
 async function warm(){ocrFastP??=make("PP-OCRv6_tiny_det","det-tiny.tar","PP-OCRv6_tiny_rec","rec-tiny.tar").catch(F=>{throw ocrFastP=null,F});await ocrFastP;}
-export{vh as read,readFast,warm};
+async function warmSmall(){ocrSmallP??=make("PP-OCRv6_small_det","det.tar","PP-OCRv6_small_rec","rec.tar").catch(F=>{throw ocrSmallP=null,F});await ocrSmallP;}
+export{vh as read,readFast,warm,warmSmall};
 /*! Bundled license information:
 
 onnxruntime-web/dist/ort.wasm.min.mjs:
