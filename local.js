@@ -13,36 +13,113 @@ function notes(raw){
  return {packNote:[...new Set(out)].join("，"),customerNote:[...new Set(check)].join("，").slice(0,200)}
 }
 function parse(lines){
- const t=lines.map(clean),all=t.join("\n"),hdr=all.split(/预计送达|收货人|商品名称/)[0]
- const matches=[...hdr.matchAll(/[WARTMB][\- ]?\d{1,5}(?!\d)/ig)]
- const raw=hdr.match(/(?:顾客|用户|客户|订单)?备[注汪][:：]?([\s\S]*?)(?=\n\d{12,}|预计|收货|$)/)?.[1]||""
- const j={...notes(raw),number:matches[0]?.[0]?.toUpperCase()||"",order_barcode_text:hdr.match(/(?:^|\n)(\d{14,28})(?=\n|$)/)?.[1]||"",delivery_eta:all.match(/预计送达[^\n]*?(\d{1,2}:\d\d)/)?.[1]||"",multiple:matches.length>1||t.filter(l=>l.includes("顾客备注")).length>1,incomplete:true,items:[],total_units:all.match(/实际发货数量[:]?(\d+)/)?.[1]||all.match(/订单有(\d+)件/)?.[1]||""}
- let name="",start=lines.findIndex(l=>/商品名称|订量|发货.*单价|编码.*小计/.test(clean(l)))
- for(let k=start+1;k<lines.length;k++){
- const l=t[k],sp=lines[k].normalize("NFKC").trim()
- if(/^(汇总|合计|商品总价|运费|用户实付|操作人)/.test(l)){const m=sp.match(/(?:汇总|合计)\s*(\d+)\s+(\d+)(?:\*|\s|$)/);if(m)j.total_units=m[2];break}
- if(!l||/备注|配送|收货|电话|地址|订单|预计|发货金额|含运费|冷冻冷藏|沃尔玛|准时达|备货|缺货|^\d{14,}$|^[A-Z-]+\d+$/i.test(l))continue
- const m=sp.match(/^(\d{8,14})\s+(\d{1,3})\s+(\d{1,3})/)||l.match(/^(\d{12})(\d)(\d)[*＊]?\d{1,4}\.\d{2}/)
- if(m){if(+m[3])j.items.push({name:name||"待核对商品",code:m[1],quantity:+m[3],uncertain:!name||+m[3]>+m[2]});name="";continue}
- if(/^\d{8,}/.test(l)){if(name)j.items.push({name,code:l.slice(0,12),quantity:"",uncertain:true});name="";continue}
- if(/[\u4e00-\u9fff]/.test(l)&&!/(?:\d+栋|\d+号楼|手机|路\d|小区|街道|收件)/.test(l))name=(name+l).slice(-140)
+ const rowsIn=lines.rows||lines.map(text=>({text,cells:[{x:0,y:0,w:0,h:0,text,score:1}],y:0,h:0,score:1}))
+ const W=lines.image?.width||0,H=lines.image?.height||0
+ // Column filter: when a second receipt intrudes (order2 photo), keep the
+ // column holding most product codes; drop cells far right of it.
+ let rows=rowsIn,secondReceipt=false
+ if(W){
+  const codeCells=rowsIn.flatMap(r=>r.cells.filter(c=>/^\D{0,3}\d{11,13}\D{0,2}$/.test(clean(c.text))))
+  if(codeCells.length>=3){
+   const xs=codeCells.map(c=>c.x).sort((a,b)=>a-b),mainX=xs[Math.floor(xs.length/2)]
+   const cut=mainX+W*.34
+   if(rowsIn.some(r=>r.cells.some(c=>c.x>cut&&/顾客备注|商品名称|汇总/.test(clean(c.text))))){
+    secondReceipt=true
+    rows=rowsIn.map(r=>{const cells=r.cells.filter(c=>c.x<=cut);return {...r,cells,text:cells.map(c=>c.text).join(" ")}}).filter(r=>r.text.trim())
+   }
+  }
  }
- if(!j.items.length)for(const line of lines.slice(start+1)){let m=line.match(/^(.+?)\s+(\d{4,14})\s+[xX×]?(\d+)$/);if(m&&+m[3])j.items.push({name:m[1],code:m[2],quantity:m[3],uncertain:true})}
+ const t=rows.map(r=>clean(r.text)),all=t.join("\n"),hdr=all.split(/预计送达|收货人|商品名称|单价\(元\)/)[0]
+ const numMatch=hdr.match(/[A-Z]-[A-Z]{1,3}\d{1,5}/i)||hdr.match(/[WARTMB][\- ]?\d{1,5}(?!\d)/i)
+ const raw=hdr.match(/(?:顾客|用户|客户|订单)?备[注汪][:：]?([\s\S]*?)(?=\n\d{12,}|预计|收货|$)/)?.[1]||""
+ const noteBox=(()=>{const r=rows.find(r=>/备注|冰袋|缺货时/.test(clean(r.text)));return r&&W?boxOf([r],W,H):null})()
+ const j={...notes(raw),rawNote:clean(raw).slice(0,200),noteBox,secondReceipt,
+  number:numMatch?.[0]?.toUpperCase()||"",
+  order_barcode_text:hdr.match(/(?:^|\n)(\d{14,28})(?=\n|$)/)?.[1]||"",
+  delivery_eta:all.match(/预计送达[^\n]*?(\d{1,2}:\d\d)/)?.[1]||"",
+  multiple:false,incomplete:true,items:[],skippedZero:0,
+  total_units:all.match(/实际发货数量[:]?\s*(\d+)/)?.[1]||""}
+ if(/冰袋|请加冰|含冰品/.test(hdr)&&!/冰袋/.test(j.packNote))j.packNote=(j.packNote+"，含冰品，请加冰袋").replace(/^，/,"")
+ if(/缺货时电话|货时电话|缺货.*电话.*沟通/.test(hdr)&&!/缺货/.test(j.customerNote))j.customerNote=(j.customerNote+"，缺货时电话与我沟通").replace(/^，/,"")
+ if(/冰袋/.test(raw)&&!/冰袋/.test(j.packNote))j.packNote=(j.packNote+"，含冰品，请加冰袋").replace(/^，/,"")
+ let start=rows.findIndex(r=>/单价|小计|订量|商品名称|编码|城码/.test(clean(r.text)))
+ if(start<0)start=rows.findIndex(r=>/\d{11,13}/.test(clean(r.text)))-1
+ let nameRows=[]
+ const flushName=()=>nameRows.map(r=>clean(r.text)).join("").slice(-140)
+ for(let k=start+1;k<rows.length;k++){
+  const l=t[k],sp=rows[k].text.normalize("NFKC")
+  if(/^(汇总|合计|商品总价|运费|用户实付|操作人)/.test(l)){
+   const m=sp.match(/(?:汇总|合计)\s*(\d+)\s+(\d+)\s*\*?\s+[\d.]+/)||sp.match(/(?:汇总|合计)\s*(\d+)(\d)\*\s/)
+   if(m)j.total_units=m[2];break}
+  if(!l||/^(备注|配送|收货|电话|地址|订单|预计|发货金额|含运费|冷冻冷藏|沃尔玛|准时达|备货|缺货|下载|咨询)/.test(l))continue
+  const cm=sp.match(/([0-9]{8,14})(?![0-9])/)
+  if(cm&&cm[1].length>=10){
+   const rest=sp.slice(cm.index+cm[1].length)
+   const toks=[...rest.matchAll(/(\d+(?:\.\d+)?)(\*)?/g)].map(m=>({v:parseFloat(m[1]),dec:m[1].includes("."),star:!!m[2]}))
+   const ints=toks.filter(x=>!x.dec),prices=toks.filter(x=>x.dec)
+   let ordered=null,shipped=null,inferred=false
+   if(ints.length>=2){ordered=ints[0].v;shipped=ints[1].v}
+   else if(ints.length===1)shipped=ints[0].v
+   if(prices.length>=2&&prices[0].v>0){
+    const ratio=Math.round(prices[1].v/prices[0].v)
+    if(Math.abs(ratio*prices[0].v-prices[1].v)<.07){
+     if(shipped===null){shipped=ratio;inferred=true}
+     else if(shipped!==ratio&&ints.length<2){shipped=ratio;inferred=true}
+    }
+   }
+   if(shipped===null&&prices.length>=2&&prices[0].v>0&&prices[1].v/prices[0].v>.5&&prices[1].v/prices[0].v<1.6){shipped=1;inferred=true}
+   if(prices.length&&prices[prices.length-1].v===0&&ints.some(x=>x.star))shipped=0
+   const name=flushName(),nameList=nameRows;nameRows=[];nameRowsCache=[]
+   if(shipped===0){j.skippedZero++;continue}
+   const score=Math.min(rows[k].score??1,...nameList.map(r=>r.score??1))
+   j.items.push({name:name||"待核对商品",code:cm[1],quantity:shipped??"",
+    ordered,uncertain:!name||shipped===null||inferred&&score<.9||score<.82||cm[1].length<12||(ordered!==null&&shipped>ordered),
+    score:Math.round(score*100)/100,box:W?boxOf([...nameList,rows[k]],W,H):null})
+   continue
+  }
+  if(/[\u4e00-\u9fff]/.test(l)&&!/(\d+栋|\d+号楼|手机|小区|街道|收件|APP|规则)/.test(l)){
+   nameRows.push(rows[k]);if(nameRows.length>2)nameRows=nameRows.slice(-2)}
+ }
+ if(!j.total_units)j.total_units=all.match(/订单有(\d+)件/)?.[1]||""
+ if(!j.packNote&&!j.customerNote&&j.rawNote&&!/电话[:：]?\d|收货地址/.test(j.rawNote))j.customerNote=j.rawNote
+ let sum=j.items.reduce((a,i)=>a+(+i.quantity||0),0)
+ const blanks=j.items.filter(i=>i.quantity==="")
+ if(j.total_units!==""&&blanks.length&&+j.total_units-sum===blanks.length){
+  for(const i of blanks){i.quantity=1;i.uncertain=true;i.inferredFromTotal=true}
+  sum=+j.total_units
+ }
+ j.parsedUnits=sum;j.totalMismatch=j.total_units!==""&&+j.total_units!==sum
+ if(j.totalMismatch)for(const i of j.items)if(i.quantity==="")i.uncertain=true
  return j
+}
+function boxOf(rs,W,H){
+ const cells=rs.flatMap(r=>r.cells||[]).filter(c=>c.w>0)
+ if(!cells.length)return null
+ const x=Math.min(...cells.map(c=>c.x)),y=Math.min(...cells.map(c=>c.y))
+ const x2=Math.max(...cells.map(c=>c.x+c.w)),y2=Math.max(...cells.map(c=>c.y+c.h))
+ const r=v=>Math.round(v*1000)/1000
+ return {x:r(Math.max(0,x/W-.01)),y:r(Math.max(0,y/H-.004)),w:r(Math.min(1,(x2-x)/W+.02)),h:r(Math.min(1,(y2-y)/H+.008))}
 }
 async function read(file){
  const r=await (await import('./ocr.js')).read(file),rows=[]
- for(const item of r.items){
- const ys=item.poly.map(p=>p[1]),h=Math.max(...ys)-Math.min(...ys),y=Math.min(...ys)+h/2
- let row=rows.find(a=>Math.abs(a.y-y)<Math.max(a.h,h)*.55)
- if(!row)rows.push(row={y,h,cells:[]})
- row.cells.push([item.poly[0][0],item.text])
+ const items=[...r.items].sort((a,b)=>Math.min(...a.poly.map(p=>p[1]))-Math.min(...b.poly.map(p=>p[1])))
+ for(const item of items){
+  const xs=item.poly.map(p=>p[0]),ys=item.poly.map(p=>p[1])
+  const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y
+  const cy=y+h/2
+  let row=rows.find(a=>Math.abs(a.cy-cy)<Math.max(10,Math.min(a.h,h)*.6))
+  if(!row)rows.push(row={y,h,cy,cells:[]})
+  row.y=Math.min(row.y,y);row.h=Math.max(row.y+row.h,y+h)-row.y
+  row.cells.push({x,y,w,h,text:item.text,score:item.score??1})
  }
- return rows.sort((a,b)=>a.y-b.y).map(a=>a.cells.sort((a,b)=>a[0]-b[0]).map(c=>c[1]).join(" "))
+ rows.sort((a,b)=>a.y-b.y)
+ for(const row of rows){row.cells.sort((a,b)=>a.x-b.x);row.text=row.cells.map(c=>c.text).join(" ");row.score=Math.min(...row.cells.map(c=>c.score))}
+ const lines=rows.map(r=>r.text);lines.rows=rows;lines.image=r.image;lines.metrics=r.metrics
+ return lines
 }
 async function recognize(data,signal,multi,part){
  const lines=await read(await(await fetch(data)).blob());signal.throwIfAborted()
- const j=parse(lines);if(j.multiple)throw Error("检测到多张小票，请分别裁切后多选。")
+ const j=parse(lines)
  if(!part&&!j.items.length)throw Error("没读清商品列，请靠近拍摄或手动录入。")
  return j
 }
@@ -96,5 +173,5 @@ if("serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").then(
  navigator.serviceWorker.ready.then(r=>r.active?.postMessage("check"))
 }).catch(()=>update("未能安装离线缓存，请使用本机 HTTP 服务")) 
 else update("请从 localhost 或 HTTPS 打开")
-return {notes,parse,score,read,recognize,say,guide,get,unlock,stop,get enabled(){return enabled},set enabled(x){enabled=x;stop();localStorage.packSpeech=x?"on":"off"},get status(){return status},async install(){if(installPrompt){await installPrompt.prompt();installPrompt=null}else alert("在 Chrome 菜单选择「添加到主屏幕」→「安装」。若无安装选项，请在独立 Chrome 窗口中打开。")}}
+return {notes,parse,score,read,recognize,say,guide,get,unlock,stop,warm(){import("./ocr.js").then(m=>m.warm?.()).catch(()=>{})},get enabled(){return enabled},set enabled(x){enabled=x;stop();localStorage.packSpeech=x?"on":"off"},get status(){return status},async install(){if(installPrompt){await installPrompt.prompt();installPrompt=null}else alert("在 Chrome 菜单选择「添加到主屏幕」→「安装」。若无安装选项，请在独立 Chrome 窗口中打开。")}}
 })()

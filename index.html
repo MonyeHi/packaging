@@ -155,7 +155,7 @@ main{padding-bottom:3rem}.flow{display:grid;gap:.8rem;min-width:0}.columns{displ
 .ticketRow label,.pair label{min-width:0}.ticketRow input,.ticketRow select,.pair input,.pair select{min-width:0}.flow label+.pair,.pair+.pair,.ticketRow .pair{margin-top:.35rem}
 .sheetButtons .btn{width:100%}.stickyFoot{background:var(--white);border-top:1px solid var(--line);padding:.6rem 0 .05rem;margin-top:.65rem}
 dialog{width:min(96vw,680px);scrollbar-gutter:stable}.sheethead{position:sticky;top:-1.15rem;background:var(--white);z-index:2;padding:.35rem 0}.sheethead .close{flex-shrink:0}.error{border-left:3px solid #a14c24;background:#fff0e2;color:#6e2d0d;padding:.55rem .7rem;border-radius:.25rem;margin:.45rem 0}
-.photo{display:block;max-width:100%;max-height:65vh;object-fit:contain;margin:.4rem auto}.minor{color:var(--muted);font-size:.88rem}.btn.compact{padding:.46rem .68rem;font-size:.9rem}.doneRow{background:#eef2e9}.armed{border-left:4px solid #b67b32}.badges{display:flex;gap:.35rem;flex-wrap:wrap;margin:.25rem 0}
+.photo{display:block;max-width:100%;max-height:65vh;object-fit:contain;margin:.4rem auto}.photoWrap{position:relative;margin:.4rem auto;width:fit-content;max-width:100%}.photoWrap .photo{margin:0}.ocrBox{position:absolute;border:2px solid rgba(30,140,60,.55);border-radius:4px;background:rgba(30,140,60,.08);padding:0;min-height:0}.ocrBox.bad{border-color:#d43a2a;background:rgba(212,58,42,.14)}.ocrBox.flash{outline:4px solid #ffb020;z-index:2}.ocrTag{position:absolute;top:-1.15rem;left:-2px;background:#d43a2a;color:#fff;font-size:.72rem;font-weight:700;padding:.05rem .35rem;border-radius:.3rem;white-space:nowrap}.rowBad{border-color:#d43a2a!important;background:#fff4f1!important}.locateBtn{color:#b3261a;font-weight:700}.minor{color:var(--muted);font-size:.88rem}.btn.compact{padding:.46rem .68rem;font-size:.9rem}.doneRow{background:#eef2e9}.armed{border-left:4px solid #b67b32}.badges{display:flex;gap:.35rem;flex-wrap:wrap;margin:.25rem 0}
 .packCheck{display:flex;width:100%;text-align:left;align-items:flex-start;gap:.64rem;padding:.25rem 0;min-height:52px}.checkBox{flex:none;border:2px solid #49705c;border-radius:.22rem;min-width:1.4rem;height:1.4rem;color:#fff;font-size:1rem;line-height:1.22;text-align:center;font-weight:800;margin-top:.12rem}.isChecked{background:var(--green)}.packLabel{display:block;flex:1;min-width:0;overflow-wrap:anywhere}
 .packQty{flex:none;font-size:1.04rem;font-weight:760}.fold{border-top:1px solid var(--line);margin-top:.55rem}.fold summary{line-height:1.5}.formLabel{margin-top:.5rem}
 .SOProw{border-bottom:1px solid var(--line);padding:.55rem 0}.SOProw strong{display:block;color:var(--green);font-size:1.02rem}.SOProw p{font-size:1rem}.doc h3{font-size:1.03rem}.checkCount{font-variant-numeric:tabular-nums}.toast{z-index:8}
@@ -829,7 +829,7 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
     if(d.longId&&s.orders.some(o=>o.longId===d.longId))fail("这张长单号的小票已经建单。");
     if(s.orders.some(o=>o.id===d.id))fail("这张小票已经建单。");
     const minutes=d.entry==="pack"?0:budget(x.rows);
-    const saved={packNote:d.packNote||"",id:d.id||ident(),source:sourceOf(d),sourceManual:!!d.sourceManual,number,deliveryAt:d.deliveryAt||0,start:at,minutes,due:minutes?at+minutes*min:0,
+    const saved={packNote:d.packNote||"",customerNote:d.customerNote||"",id:d.id||ident(),source:sourceOf(d),sourceManual:!!d.sourceManual,number,deliveryAt:d.deliveryAt||0,start:at,minutes,due:minutes?at+minutes*min:0,
       notified:false,stage:"pick",paused:false,finished:0,printed:norm(d.printed),origin:d.origin,packRules:1,rows:x.rows.map(r=>({
         id:r.id||ident(),name:r.name,spec:r.spec,code:r.code,tailOnly:r.tailOnly,qty:r.qty,shelf:r.shelf,zone:r.zone,
         weight:r.weight,handling:r.handling,...itemHints(r),protected:false,target:r.qty,picked:0,packed:0,waiting:0,waitNotified:false,hold:false,changed:false}))};
@@ -1053,7 +1053,7 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
   function normalizeReceipt(s,j,part=false){
     if(!j||typeof j!=="object"||!Array.isArray(j.items)||(!part&&!j.items.length)||j.items.length>500)fail("识别结果缺少可用的商品行。请重拍，或手动建单。");
     if(j.multiple===true)fail("照片中有多张订单。请每次拍一张，避免把不同顾客的商品合在同一单。");
-    const d=draft();d.origin="photo";d.packNote=j.packNote||"";d.customerNote=j.customerNote||"";
+    const d=draft();d.origin="photo";d.packNote=j.packNote||"";d.customerNote=j.customerNote||j.rawNote||"";d.noteBox=j.noteBox||null;
     if(j.ticketRead){d.ticketRead={...j.ticketRead};if(window.TicketCode.verified(d.ticketRead)){d.longId=d.ticketRead.print;d.longSource="photo";}}
     const text=v=>typeof v==="string"?v.trim():"";
     d.number=text(j.number);d.deliveryAt=parseDelivery(j.delivery_eta);d.printed=j.total_units==null?"":(typeof j.total_units==="number"||typeof j.total_units==="string"?String(j.total_units):"");
@@ -1062,6 +1062,8 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
     d.source=orderMark(d.number).source;
     if(typeof j.incomplete!=="boolean"||typeof j.multiple!=="boolean")flags.push("识别结果未确认票面是否完整");
     if(j.incomplete===true)flags.push("票面可能被裁切，请核对原票行数");
+    if(j.secondReceipt)flags.push("照片里还有另一张票，已只读主票，请确认没读错票");
+    if(j.totalMismatch)flags.push("逐行合计与票面总件数不符，红框行请对照原票");
     if(typeof j.number==="number"){d.number="";flags.push("单号需对照原票填写，保留前导零");}
     d.warning=flags.join("。");
     d.rows=j.items.map(it=>{
@@ -1069,7 +1071,7 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
       const q=it.quantity, code=text(it.code), end=tail(text(it.code_tail));
       const r=row({name:text(it.name).slice(0,140),spec:text(it.spec).slice(0,100),code:(code||end).slice(0,85),tailOnly:!!(code||end)&&(code.length<=4),
         qty:(typeof q==="number"||typeof q==="string")?String(q):"",shelf:text(it.shelf).slice(0,40),
-        zone:zones.includes(it.zone)?it.zone:"",uncertain:it.uncertain!==false||typeof it.code==="number"});
+        zone:zones.includes(it.zone)?it.zone:"",uncertain:it.uncertain===true||typeof it.code==="number",box:it.box||null});
       if(text(it.category)&&text(it.category).length<=32)r.category=text(it.category);
       if(it.fragile===true)r.fragileHint=true;
       const hit=riskWords(s).find(w=>wordKey(w)===wordKey(text(it.risk_keyword)));
@@ -1656,10 +1658,10 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
    const im=new Image(), url=URL.createObjectURL(file);
    try{
      await new Promise((ok,no)=>{im.onload=ok;im.onerror=()=>no(Error("手机无法读取这张图片，请选 JPEG、PNG 或 WebP。"));im.src=url;});
-     const scale=Math.min(1,4800/Math.max(im.naturalWidth,im.naturalHeight),Math.sqrt(10000000/(im.naturalWidth*im.naturalHeight)));
+     const scale=Math.min(1,2560/Math.max(im.naturalWidth,im.naturalHeight),Math.sqrt(4500000/(im.naturalWidth*im.naturalHeight)));
      const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(im.naturalWidth*scale));canvas.height=Math.max(1,Math.round(im.naturalHeight*scale));
      const c=canvas.getContext("2d");if(!c)throw Error("此浏览器无法处理照片。");c.fillStyle="white";c.fillRect(0,0,canvas.width,canvas.height);c.drawImage(im,0,0,canvas.width,canvas.height);
-     const data=canvas.toDataURL("image/jpeg",.94);if(!data.startsWith("data:image/jpeg;"))throw Error("图片处理失败，请重选。");return data;
+     const data=canvas.toDataURL("image/jpeg",.9);if(!data.startsWith("data:image/jpeg;"))throw Error("图片处理失败，请重选。");return data;
    }finally{URL.revokeObjectURL(url);}
  }
 window.ReceiptVision={prepare,recognize:Local.recognize};
@@ -2113,7 +2115,7 @@ function announceWork(){
  const pick=page==="pick",o=page==="pack"&&s.orders.find(x=>x.id===s.active&&!x.paused)
  const rows=pick?T.groups(s):o?sortedForBag(o).map(v=>v.r).filter(r=>!r.hold&&!r.waiting&&(r.packed<r.target||r.target&&T.handling(r).fragile&&!r.protected)):[]
  const line=r=>!r?"":!pick&&r.packed===r.target?"防碎打包，"+r.name:(pick?"请拣，":"装袋，")+r.name+"，"+(r.spec||"")+"，"+(pick?r.qty:r.target-r.packed)+"件。"
- Local.guide(o?.id||(pick?"pick":""),o?.packNote,o&&T.canSeal(o),line(rows[0]),line(rows[1]))
+ Local.guide(o?.id||(pick?"pick":""),o?[o.packNote,o.customerNote].filter(Boolean).join("。"):"",o&&T.canSeal(o),line(rows[0]),line(rows[1]))
 }
 document.addEventListener("pointerup",()=>setTimeout(announceWork,150),true)
 function photoMatch(){
@@ -2126,7 +2128,7 @@ function photoMatch(){
  show("match","包装核对",P(hits.length?"可能匹配 · 请核对规格和条码，未自动勾选":"未匹配，请扫码确认"),...productResultCards(hits),fold("识别文字",P(text)))}catch(e){problem(e.message)}}
  input.click()
 }
-function noteBanner(o){const b=button("顾客备注 · "+o.packNote+"　▶ 重播",()=>{Local.unlock();Local.say(o.packNote,true)});b.style.cssText="background:#fff1da;color:#803408;border-color:#dda965;text-align:left;white-space:normal;overflow-wrap:anywhere";return b}
+function noteBanner(o){const txt=[o.packNote,o.customerNote].filter(Boolean).join("。");const b=button("顾客备注 · "+txt+"　▶ 重播",()=>{Local.unlock();Local.say(txt,true)});b.style.cssText="background:#fff1da;color:#803408;border-color:#dda965;text-align:left;white-space:normal;overflow-wrap:anywhere";return b}
 
 
 
@@ -2849,7 +2851,17 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
      group("goodsSecond",field("规格／口味",spec),field("商品尾码",code)),loc.node);
  }
 
- function imageView(frames,offset=0){if(!frames.length)return null;return fold("查看原票照片 · "+frames.length+" 张",...frames.map((frame,i)=>{const img=E("img","photo");img.src=frame.data;img.alt="原票第 "+(offset+i+1)+" 段";return img;}));}
+ function imageView(frames,offset=0,draftRows=null,noteBox=null){if(!frames.length)return null;
+   const bad=(draftRows||[]).filter(r=>r.uncertain||!T.whole(r.qty)).length;
+   return fold("原票照片"+(bad?" · 红框 "+bad+" 行待核对，点红框定位":"")+" · "+frames.length+" 张",...frames.map((frame,i)=>{
+    const wrap=E("div","photoWrap"),img=E("img","photo");img.src=frame.data;img.alt="原票第 "+(offset+i+1)+" 段";wrap.append(img);
+    if(i===0&&draftRows)draftRows.forEach((r,n)=>{if(!r.box)return;const isBad=r.uncertain||!T.whole(r.qty);
+      const b=button("",()=>{const el=document.querySelector('[data-row-id="'+r.id+'"]');el?.scrollIntoView({block:"center",behavior:"smooth"});el?.classList.add("flash");setTimeout(()=>el?.classList.remove("flash"),1600);},"ocrBox"+(isBad?" bad":""));
+      b.dataset.ocrRow=r.id;b.style.left=r.box.x*100+"%";b.style.top=r.box.y*100+"%";b.style.width=r.box.w*100+"%";b.style.height=r.box.h*100+"%";
+      b.setAttribute("aria-label","第 "+(n+1)+" 行"+(isBad?"待核对":""));
+      if(isBad)b.append(E("span","ocrTag","第"+(n+1)+"行核对"));wrap.append(b);});
+    if(i===0&&noteBox){const b=E("div","ocrBox bad");b.style.left=noteBox.x*100+"%";b.style.top=noteBox.y*100+"%";b.style.width=noteBox.w*100+"%";b.style.height=noteBox.h*100+"%";b.append(E("span","ocrTag","备注"));wrap.append(b);}
+    return wrap;}));}
  function submitTicket(x,d,automatic=false){
    if(d.editing)return T.correct(x,d);
    if(d.batch){
@@ -2988,7 +3000,7 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
    num.oninput=()=>{d.number=num.value;d.sourceHint="";if(!d.sourceManual)d.source=T.orderMark(d.number).source;if(d.ticketHeader)drawIdentity();changed();};
    total.oninput=()=>{d.printed=total.value;changed();};
    ack[1].onchange=()=>{d.reviewed=ack[1].checked;writeDraft(d);};
-   function rowCards(){rowsWrap.replaceChildren();d.rows.forEach((r,i)=>{const box=E("section","ticketRow entryRow");
+   function rowCards(){rowsWrap.replaceChildren();d.rows.forEach((r,i)=>{const isBad=!!(r.uncertain||!T.whole(r.qty));const box=E("section","ticketRow entryRow"+(isBad?" rowBad":""));box.dataset.rowId=r.id;
      const del=button("移除本行",()=>{if(d.rows.length===1)T.fail("至少保留一行商品。");d.rows.splice(i,1);changed();rowCards();},"secondary");
      if(d.rows.length===1)del.hidden=true;
      if(d.origin==="manual"||!r.name){
@@ -2998,7 +3010,10 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
        const paint=()=>title.replaceChildren(group("entryTitle",E("strong","itemTitle",r.name+(r.spec?" · "+r.spec:"")),unitQuantity(r.qty)),group("sides",productMeta(r),T.riskWord(s,r)?riskBadge():null));
        paint();details.open=!!(r.uncertain||!T.whole(r.qty));details.append(title,goodsFields(r,()=>{paint();changed();}),del);box.append(details);
      }
-     if(r.uncertain)box.append(P("这一行需要对照原票。","fine"));rowsWrap.append(box);});}
+     const tools=actions(button("🔊 读这一行",()=>{Local.unlock();Local.say("第"+(i+1)+"行，"+(r.name||"待核对商品")+"，"+(T.whole(r.qty)?r.qty+"件":"件数待核对")+"。",true);},"secondary"),
+       r.box?button("📍 在原票上定位",()=>{const el=document.querySelector('[data-ocr-row="'+r.id+'"]');if(el){el.closest("details")&&(el.closest("details").open=true);el.scrollIntoView({block:"center",behavior:"smooth"});el.classList.add("flash");setTimeout(()=>el.classList.remove("flash"),1800);}else toast("原票照片不在本页，无法定位。");},"secondary locateBtn"):null);
+     box.append(tools);
+     if(isBad)box.append(P("⚠ 这一行需要对照原票"+(r.box?"（点「在原票上定位」看红框）":"")+"。","fine"));rowsWrap.append(box);});}
    rowCards();
    const quick=E("textarea");quick.rows=4;quick.setAttribute("aria-label","粘贴商品行");quick.placeholder="鲜牛奶 | 000328 | 2 | 250 mL | 90 | 冷藏";
    const paste=fold("粘贴多行商品",P("每行依次填品名 | 尾码或全码 | 件数 | 规格 | 货架 | 温区。编码可留空，末三列可省略。"),quick,button("加入这些行",()=>{
@@ -3012,16 +3027,18 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
      if(d.batch){await change(x=>{x.inbox=(x.inbox||[]).filter(v=>v.id!==d.id);});clearReceiptDraft(d);batchReview(null,"",d.entry);return;}
      clearReceiptDraft(d);frames.length=0;close();render();},"btn outline"))),"btn outline");
 const note=control("text",d.packNote||"",300);note.placeholder="如需加冰袋，请在此填写";note.oninput=()=>{d.packNote=note.value.trim();changed()}
- const notes=stack(field("打包备注 · 开始和装齐时播报",note),d.customerNote?P("其他备注（不播报） · "+d.customerNote,"fine"):null);
+ const readout=button("🔊 朗读备注和全部商品",()=>{Local.unlock();const parts=[];const nt=[d.packNote,d.customerNote].filter(Boolean).join("。");if(nt)parts.push("顾客备注。"+nt);d.rows.forEach((r,i)=>parts.push("第"+(i+1)+"行，"+(r.name||"待核对商品")+"，"+(T.whole(r.qty)?r.qty+"件":"件数待核对")));const bad=d.rows.filter(r=>r.uncertain||!T.whole(r.qty)).length;if(bad)parts.push("其中"+bad+"行待核对，已在原票上红框标出");Local.say(parts.join("。")+"。",true);},"secondary");
+ const notes=stack(readout,field("打包备注 · 开始和装齐时播报",note),d.customerNote?P("其他备注（也会播报） · "+d.customerNote,"fine"):null);
    host.append(field("小票单号",num),readback,notes,identity,deliveryFields(d.deliveryAt,d.editing?T.get(s,d.editing).start:Date.now(),v=>{d.deliveryAt=v;changed();}),group("receiptTotals",field("票面总件数",total),stats),rowsWrap,
      actions(button("添加商品",()=>{if(d.rows.length>=500)T.fail("一单最多 500 行。");d.rows.push(T.row());rowCards();changed();rowsWrap.lastElementChild?.scrollIntoView({block:"start"});}),button("重新拍票",()=>photoScreen(false,d.entry))),paste,status,ack[0],
      group("stickyFoot draftActions",actions(discard,submit)));
    const packingNote=d.origin==="photo"&&d.entry==="pack"?P("按原票行序核对商品。点「准备打包」后显示装袋顺序。","fine"):null;
-   show("draft",d.editing?"对照小票更正":d.origin==="photo"?"核对小票识别结果":reviewForSwitch===d.id?"核对小票":"手动建单",packingNote,d.origin==="photo"&&!d.batch?imageView(frames):null,host);refresh();
+   if(d.origin==="photo"&&!d.batch&&window.__spokenDraft!==d.id){window.__spokenDraft=d.id;const nt=[d.packNote,d.customerNote].filter(Boolean).join("。");const bad=d.rows.filter(r=>r.uncertain||!T.whole(r.qty)).length;Local.unlock();Local.say((nt?"顾客备注。"+nt+"。":"")+"共"+d.rows.length+"行商品"+(bad?"，"+bad+"行待核对，红框已标出":"")+"。",true);}
+   show("draft",d.editing?"对照小票更正":d.origin==="photo"?"核对小票识别结果":reviewForSwitch===d.id?"核对小票":"手动建单",packingNote,d.origin==="photo"&&!d.batch?imageView(frames,0,d.rows,d.noteBox):null,host);refresh();
    if(retryTicket&&T.norm(d.number)&&draftNeedsTicket(d))return openScan("ticket",d.id,null,d);
  }
 
- function photoScreen(overwrite=false,entry="pick",mode=scanMode){
+ function photoScreen(overwrite=false,entry="pick",mode=scanMode){Local.warm?.();
    const previous=loadDraft();if(!overwrite&&usedDraft(previous))return show("existing","还有一份录单草稿",P("新小票读完后才会替换草稿。"),actions(button("另拍小票",()=>{photoQueues[entry].length=0;photoScreen(true,entry,mode);}),button("继续草稿",()=>editDraft(),"btn mainBtn")));
    const frames=photoQueues[entry];
    scanMode=mode;const multi=mode==="batch";
