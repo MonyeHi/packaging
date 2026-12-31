@@ -347,6 +347,20 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
   #packShort{font-size:1.2rem}
   .packHeadBtn{font-size:.84rem;padding-inline:.22rem}
 }
+
+/* check UX redesign: specific field, calm cards, pill actions */
+.checkNav{bottom:5.2rem;background:#fff8f3;color:#7a1f14;border:1.5px solid #e5b4a6;border-radius:16px;padding:.55rem .55rem .55rem 1rem;box-shadow:0 10px 28px rgba(90,30,10,.18);font-size:.98rem}
+.checkNav button{flex:none;white-space:nowrap;background:#b3261a;color:#fff;border-radius:999px;padding:.5rem 1.1rem;box-shadow:0 3px 10px rgba(179,38,26,.35)}.checkNav strong{min-width:0}
+.rowBad{border-color:#e8c4b8!important;background:#fffdfb!important;box-shadow:inset 5px 0 #d43a2a}
+.checkChips{display:flex;flex-wrap:wrap;gap:.45rem;margin:.55rem 0 .2rem}
+.checkChip{border:1.5px solid #d43a2a;background:#fff1ec;color:#8c1d10;border-radius:999px;padding:.42rem .8rem;font-weight:750;font-size:.92rem;min-height:42px}
+.checkChip:active{background:#ffd9cc}
+.fieldBad input,.fieldBad select{border:2.5px solid #d43a2a!important;background:#fff6f2!important;box-shadow:0 0 0 3px rgba(212,58,42,.15)}
+.fieldBad .fieldCaption,.fieldBad label{color:#b3261a;font-weight:800}
+.locateBtn{border:1.5px solid #b3261a!important;color:#b3261a!important;background:#fff!important;border-radius:999px!important;font-weight:800}
+.ocrBox.bad{border-width:3px;border-radius:6px;background:rgba(212,58,42,.10)}
+.ocrTag{top:-1.35rem;font-size:.8rem;padding:.14rem .5rem;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.entryRow .actions button{border-radius:999px}
 </style></head><body>
 <header class="topbar"><div class="wrap topinner"><div class="wordmark"><span class="mark" aria-hidden="true"><i></i></span><h1>拣货打包终端</h1></div><span class="device" id="device">本机保存</span></div></header>
 <div class="wrap"><div id="workTop">
@@ -767,7 +781,7 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
   }
   const area=r=>[r.shelf&&("货架 "+r.shelf),r.zone].filter(Boolean).join(" · ")||"货位待填";
   function fresh(){return {version:2,revision:0,clock:pilot.fresh(),orders:[],inbox:[],active:null,priority:null,
-    areas:[{id:"cold90",shelf:"90",zone:"冷藏",name:"奶制品"}],products:[],auto:false,mode:"full"};}
+    areas:[{id:"cold90",shelf:"90",zone:"冷藏",name:"奶制品"}],products:[],catalog:[],auto:false,mode:"full"};}
   function row(seed={}){return {id:ident(),name:"",spec:"",code:"",tailOnly:!!seed.code&&norm(seed.code).length<=4,qty:"1",shelf:"",zone:"",weight:"",handling:"auto",uncertain:false,autoName:"",...seed};}
   function draft(){return {id:ident(),source:"",sourceManual:false,number:"",deliveryAt:0,printed:"",reviewed:false,origin:"manual",warning:"",rows:[row()]};}
   function mapEntry(s,r){
@@ -836,6 +850,7 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
     if(d.longId)saved.longId=d.longId;
     if(d.longId||manualTicket(d))saved.longSource=d.longSource;
     if(d.ticketRead)saved.ticketRead={...d.ticketRead};
+    learnCatalog(s,x.rows);
     s.orders.push(saved);
     if(!s.clock.shift)s.clock.shift={id:ident(),start:at,last:0,next:s.clock.prefs.hours?at:0,notified:0,result:"clear"};
     return saved;
@@ -860,6 +875,7 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
       target:old?.changed?old.target:r.qty,picked:old?.picked||0,packed:0,waiting:old?.waiting||0,waitNotified:!!old?.waitNotified,hold:!!old?.hold,changed:!!old?.changed};});
     if(d.longId){o.longId=d.longId;o.longSource=d.longSource;if(d.ticketRead)o.ticketRead={...d.ticketRead};}
     else if(manualTicket(d)){o.longSource="manual";if(d.ticketRead)o.ticketRead={...d.ticketRead};}
+    learnCatalog(s,x.rows);
     o.source=sourceOf(d);o.sourceManual=!!d.sourceManual;o.number=norm(d.number);o.printed=norm(d.printed);o.deliveryAt=d.deliveryAt||0;o.packNote=d.packNote||"";
     if(ready(o))stopPickClock(o);
     else if(o.due){o.minutes=budget(o.rows);o.due=(o.pickStart??o.start)+o.minutes*min;if(o.due>at)o.notified=false;}
@@ -1050,6 +1066,11 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
     if(s.products.some(v=>v.id!==x.id&&(fullCode(x)&&fullCode(v)?key(x.code)===key(v.code):
       nameKey(x)===nameKey(v)&&(!x.code||!v.code||key(tail(x.code))===key(tail(v.code))))))fail("已有同一商品的对应关系，请编辑原条目。");
     replace(s.products,x);}
+  const catalogHit=(s,code)=>code&&code.length>=10?(s.catalog||[]).find(p=>key(p.code)===key(code)):null;
+  function learnCatalog(s,rows){s.catalog??=[];for(const r of rows){if(!fullCode(r)||!r.name||r.name==="待核对商品")continue;
+    const hit=catalogHit(s,r.code);if(hit){hit.name=r.name;hit.spec=r.spec||hit.spec||"";hit.seen=(hit.seen||1)+1;}
+    else s.catalog.push({code:r.code,name:r.name,spec:r.spec||"",seen:1});}
+    if(s.catalog.length>20000)s.catalog=s.catalog.slice(-20000);}
   function normalizeReceipt(s,j,part=false){
     if(!j||typeof j!=="object"||!Array.isArray(j.items)||(!part&&!j.items.length)||j.items.length>500)fail("识别结果缺少可用的商品行。请重拍，或手动建单。");
     if(j.multiple===true)fail("照片中有多张订单。请每次拍一张，避免把不同顾客的商品合在同一单。");
@@ -1072,6 +1093,9 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
       const r=row({name:text(it.name).slice(0,140),spec:text(it.spec).slice(0,100),code:(code||end).slice(0,85),tailOnly:!!(code||end)&&(code.length<=4),
         qty:(typeof q==="number"||typeof q==="string")?String(q):"",shelf:text(it.shelf).slice(0,40),
         zone:zones.includes(it.zone)?it.zone:"",uncertain:it.uncertain===true||typeof it.code==="number",box:it.box||null,checks:Array.isArray(it.checks)?it.checks.filter(c=>c&&c.label).slice(0,4):[],boxes:it.boxes||null});
+      const known=catalogHit(s,r.code);
+      if(known){r.name=known.name;if(!r.spec)r.spec=known.spec||"";r.fromCatalog=true;
+        r.checks=(r.checks||[]).filter(c=>c.field!=="name");r.uncertain=r.checks.length>0;}
       if(text(it.category)&&text(it.category).length<=32)r.category=text(it.category);
       if(it.fragile===true)r.fragileHint=true;
       const hit=riskWords(s).find(w=>wordKey(w)===wordKey(text(it.risk_keyword)));
@@ -1419,6 +1443,7 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
     const uniq=a=>new Set(a.map(x=>x.id)).size===a.length;
     const reg=r=>r&&id(r.id)&&intact(r.name,140)&&!!r.name&&intact(r.shelf,40)&&zones.includes(r.zone);
     const validCode=r=>r&&(r.tailOnly===undefined||typeof r.tailOnly==="boolean")&&(!r.tailOnly||intact(r.code,4)&&!!r.code);
+    if(s.catalog!==undefined&&(!Array.isArray(s.catalog)||s.catalog.length>20000||s.catalog.some(p=>!p||!intact(p.code,85)||!p.code||!intact(p.name,140)||!p.name||!intact(p.spec||"",100))))return false;
     if(s.urgentMinutes!==undefined&&(!Number.isSafeInteger(s.urgentMinutes)||s.urgentMinutes<0))return false;
     if(s.manualPackTimes!==undefined&&(!Array.isArray(s.manualPackTimes)||s.manualPackTimes.length>3||!s.manualPackTimes.every(t)))return false;
     if(s.orders.some(o=>o&&o.deliveryAt!==undefined&&(!t(o.deliveryAt)||!Number.isFinite(new Date(o.deliveryAt).getTime()))))return false;
@@ -1440,7 +1465,7 @@ dialog.inlineScan[open]{display:block;position:relative;inset:auto;margin:.6rem 
     if(!uniq(s.orders)||new Set(activeKeys).size!==activeKeys.length)return false;
     return (s.active===null||s.orders.some(o=>o.id===s.active&&o.stage==="pack"))&&(s.priority===null||s.orders.some(o=>o.id===s.priority&&o.stage==="pick"));
   }
-  window.Terminal=Object.freeze({sources,sourceNames,zones,min,norm,key,ident,whole,tail,receiptCodeFromBarcode,validGTIN,fullCode,orderMark,cleanSource,sourceOf,matchingOrder,lookupRows,sameReceiptRows,refreshReceiptHints,batchDrafts,batchEntry,acceptBatchTicket,commitBatch,skuCount,repeatedSkus,budget,total,ref,area,fresh,row,draft,mapEntry,fillArea,suggestName,checks,create,correction,correct,get,line,ready,canSeal,eachPick,groups,startPack,editLine,undoPacking,seal,bindTicket,checkPaperLong,rescanTicket,manualTicket,saveArea,saveProduct,normalizeReceipt,mergeReceipt,handling,packRequest,validSequence,packRows,packTotals,valid,fail,pickTimed,beginPicking,stopPickClock,packPriority,packQueue,startNext,canAutoPack,urgentOrder,urgentMinutes,parseDelivery,allowManualPack,defaultPackPrompt,localPackRules,ruleDescription,validRules,defaultRiskWords,riskWords,riskWord,parseRiskWords});
+  window.Terminal=Object.freeze({sources,sourceNames,zones,min,norm,key,ident,whole,tail,receiptCodeFromBarcode,validGTIN,fullCode,orderMark,cleanSource,sourceOf,matchingOrder,lookupRows,sameReceiptRows,refreshReceiptHints,batchDrafts,batchEntry,acceptBatchTicket,commitBatch,skuCount,repeatedSkus,budget,total,ref,area,fresh,row,draft,mapEntry,fillArea,suggestName,checks,create,correction,correct,get,line,ready,canSeal,eachPick,groups,startPack,editLine,undoPacking,seal,bindTicket,checkPaperLong,rescanTicket,manualTicket,saveArea,saveProduct,learnCatalog,catalogHit,normalizeReceipt,mergeReceipt,handling,packRequest,validSequence,packRows,packTotals,valid,fail,pickTimed,beginPicking,stopPickClock,packPriority,packQueue,startNext,canAutoPack,urgentOrder,urgentMinutes,parseDelivery,allowManualPack,defaultPackPrompt,localPackRules,ruleDescription,validRules,defaultRiskWords,riskWords,riskWord,parseRiskWords});
 })();
 
 
@@ -2820,6 +2845,36 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
    node.addEventListener("input",()=>{r.code=T.norm(node.value);r.tailOnly=!!r.code&&r.code.length<=4;});
    node.addEventListener("blur",()=>{node.value=T.tail(r.code);});return node;
  }
+
+ const FIELD_LABEL={name:"品名",code:"编码",quantity:"件数"};
+ function deriveChecks(r){
+   const out=[...(r.checks||[])],has=f=>out.some(c=>c.field===f);
+   const code=T.norm(r.code||"");
+   if(!has("name")&&(!r.name||r.name==="待核对商品"))out.push({field:"name",label:"品名没读到，请对照原票填写"});
+   if(!has("code")){
+     if(!code)out.push({field:"code",label:"编码没读到"});
+     else if(code.length<=4&&/^0+$/.test(code))out.push({field:"code",label:"编码尾码是 "+T.tail(code)+"，像没读到，请核对编码"});
+     else if(code.length<10)out.push({field:"code",label:"编码不完整，只有 "+code.length+" 位"});
+   }
+   if(!has("quantity")&&!T.whole(r.qty))out.push({field:"quantity",label:"件数没读到，请核对本行件数"});
+   return out;
+ }
+ function fieldBox(r,field){
+   if(r.boxes?.[field])return r.boxes[field];
+   if(!r.box)return null;const b=r.box;
+   // Receipt layout: name on top line(s), code bottom-left, qty bottom-right.
+   if(field==="name")return{x:b.x,y:b.y,w:b.w,h:b.h*.55};
+   if(field==="code")return{x:b.x,y:b.y+b.h*.55,w:b.w*.62,h:b.h*.45};
+   return{x:b.x+b.w*.62,y:b.y+b.h*.55,w:b.w*.38,h:b.h*.45};
+ }
+ function locateField(r,field){
+   const els=[...document.querySelectorAll('[data-ocr-row="'+r.id+'"]')];
+   const el=els.find(e=>e.dataset.ocrField===field)||els[0];
+   if(!el){toast("原票照片不在本页，无法定位。");return;}
+   el.closest("details")&&(el.closest("details").open=true);
+   el.scrollIntoView({block:"center",behavior:"smooth"});
+   els.forEach(e=>e.classList.add("flash"));setTimeout(()=>els.forEach(e=>e.classList.remove("flash")),2000);
+ }
  function goodsFields(r,onChange,includeQty=true){
    const name=control("text",r.name,140),code=codeInput(r),spec=control("text",r.spec,100),loc=locFields(r),qty=control("text",r.qty,5);
    name.setAttribute("list","productHints");qty.inputMode="numeric";name.placeholder="票面商品名";spec.placeholder="如 250 mL";
@@ -2847,27 +2902,29 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
      if(originalName!==r.name||k==="spec"||k==="code"){delete r.category;delete r.riskKeyword;delete r.fragileHint;}
      paint();onChange();});}
    qty.classList.toggle("multiInput",T.whole(r.qty)>1);qty.addEventListener("input",()=>{r.qty=qty.value;qty.classList.toggle("multiInput",T.whole(r.qty)>1);onChange();});
-   return group("goodsFields",group(includeQty?"goodsTop":"",field("商品名",name),includeQty?field("本行件数",qty):null),
-     group("goodsSecond",field("规格／口味",spec),field("商品尾码",code)),loc.node);
+   const badFields=new Set(deriveChecks(r).map(c=>c.field));
+   const mark=(node,f)=>{if(badFields.has(f))node.classList.add("fieldBad");return node;};
+   return group("goodsFields",group(includeQty?"goodsTop":"",mark(field("商品名"+(badFields.has("name")?" · 核对品名":""),name),"name"),includeQty?mark(field("本行件数"+(badFields.has("quantity")?" · 核对件数":""),qty),"quantity"):null),
+     group("goodsSecond",field("规格／口味",spec),mark(field("商品尾码"+(badFields.has("code")?" · 核对编码":""),code),"code")),loc.node);
  }
 
  function imageView(frames,offset=0,draftRows=null,noteBox=null){if(!frames.length)return null;
-   const bad=(draftRows||[]).filter(r=>r.uncertain||!T.whole(r.qty)).length;
-   return fold("原票照片"+(bad?" · 红框 "+bad+" 行待核对，点红框定位":"")+" · "+frames.length+" 张",...frames.map((frame,i)=>{
+   const bad=(draftRows||[]).filter(r=>deriveChecks(r).length).length;
+   return fold("原票照片"+(bad?" · 红框只框要核对的字段，点红框定位":"")+" · "+frames.length+" 张",...frames.map((frame,i)=>{
     const wrap=E("div","photoWrap"),img=E("img","photo");img.src=frame.data;img.alt="原票第 "+(offset+i+1)+" 段";wrap.append(img);
-    if(i===0&&draftRows)draftRows.forEach((r,n)=>{if(!r.box)return;const isBad=r.uncertain||!T.whole(r.qty);
+    if(i===0&&draftRows)draftRows.forEach((r,n)=>{if(!r.box)return;const checks=deriveChecks(r),isBad=checks.length>0;
       const gotoRow=()=>{const el=document.querySelector('[data-row-id="'+r.id+'"]');el?.scrollIntoView({block:"center",behavior:"smooth"});el?.classList.add("flash");setTimeout(()=>el?.classList.remove("flash"),1600);};
-      const subs=isBad?(r.checks||[]).map(c=>({c,box:r.boxes?.[c.field]})).filter(x=>x.box):[];
+      const subs=isBad?checks.map(c=>({c,box:fieldBox(r,c.field)})).filter(x=>x.box):[];
       if(subs.length){ // box only the field to verify, labelled with what/why
         subs.forEach(({c,box})=>{const b=button("",gotoRow,"ocrBox bad fieldBox");
-          b.dataset.ocrRow=r.id;b.style.left=box.x*100+"%";b.style.top=box.y*100+"%";b.style.width=box.w*100+"%";b.style.height=box.h*100+"%";
+          b.dataset.ocrRow=r.id;b.dataset.ocrField=c.field;b.style.left=box.x*100+"%";b.style.top=box.y*100+"%";b.style.width=box.w*100+"%";b.style.height=box.h*100+"%";
           b.setAttribute("aria-label","第 "+(n+1)+" 行核对"+c.label);
           b.append(E("span","ocrTag","核对"+({name:"品名",code:"编码",quantity:"件数"}[c.field]||"")));wrap.append(b);});
         return;}
       const b=button("",gotoRow,"ocrBox"+(isBad?" bad":""));
       b.dataset.ocrRow=r.id;b.style.left=r.box.x*100+"%";b.style.top=r.box.y*100+"%";b.style.width=r.box.w*100+"%";b.style.height=r.box.h*100+"%";
       b.setAttribute("aria-label","第 "+(n+1)+" 行"+(isBad?"待核对":""));
-      if(isBad)b.append(E("span","ocrTag","第"+(n+1)+"行核对"));wrap.append(b);});
+      if(isBad)b.append(E("span","ocrTag","第"+(n+1)+"行 · 核对"+checks.map(c=>FIELD_LABEL[c.field]||"").join("、")));wrap.append(b);});
     if(i===0&&noteBox){const b=E("div","ocrBox bad");b.style.left=noteBox.x*100+"%";b.style.top=noteBox.y*100+"%";b.style.width=noteBox.w*100+"%";b.style.height=noteBox.h*100+"%";b.append(E("span","ocrTag","备注"));wrap.append(b);}
     return wrap;}));}
  function submitTicket(x,d,automatic=false){
@@ -2992,7 +3049,7 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
    const source=select([["auto","自动识别"],["","未指定"],...T.sources.map(v=>[v,T.sourceNames[v]])],d.sourceManual?T.cleanSource(d.source):"auto");
    const num=control("text",d.number,120),total=control("text",d.printed,9),short=E("strong","shortNumber","—");
    num.placeholder="如 W-001，可粘贴完整单号";num.spellcheck=false;num.autocapitalize="characters";total.inputMode="numeric";total.placeholder="选填";
-   const stats=P("","summaryText"),status=P("","sr"),ack=inline("已对照原票核实提示项",d.reviewed);status.setAttribute("role","status");
+   const stats=P("","summaryText"),status=P("","sr"),ack=inline("已对照原票核实提示项",d.reviewed);status.hidden=true;status.setAttribute("role","status");
    const host=E("div","draftForm"), submit=button(d.editing?"保存更正":d.entry==="pack"?"准备打包":"建单计时",async()=>{
      const c=T.checks(d,s);
      if(c.errors.length||(c.notes.length&&!d.reviewed)){
@@ -3002,14 +3059,14 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
    },"btn mainBtn wide"),rowsWrap=E("div");
    let checkIdx=-1;const checkLabel=E("strong","",""),checkBtn=button("下一个待核对 ↓",()=>jumpBad(checkIdx+1),"");
    const checkNav=group("checkNav",checkLabel,checkBtn);checkNav.hidden=true;
-   const badIdxs=()=>d.rows.map((r,i)=>(r.uncertain||!T.whole(r.qty))?i:-1).filter(i=>i>=0);
+   const badIdxs=()=>d.rows.map((r,i)=>deriveChecks(r).length?i:-1).filter(i=>i>=0);
    function jumpBad(n){const bad=badIdxs();if(!bad.length)return false;
      checkIdx=((n%bad.length)+bad.length)%bad.length;const i=bad[checkIdx];
      const el=rowsWrap.children[i];if(!el)return false;
      el.querySelector("details")&&(el.querySelector("details").open=true);
      el.scrollIntoView({block:"center",behavior:"smooth"});
      el.classList.add("rowFlash");setTimeout(()=>el.classList.remove("rowFlash"),2000);
-     checkLabel.textContent="待核对 "+(checkIdx+1)+" / "+bad.length+" · 第 "+(i+1)+" 行"+((d.rows[i].checks||[]).length?"："+d.rows[i].checks.map(c=>c.label).join("；"):"");
+     checkLabel.textContent="待核对 "+(checkIdx+1)+" / "+bad.length+" · 第 "+(i+1)+" 行：核对"+deriveChecks(d.rows[i]).map(c=>FIELD_LABEL[c.field]).join("、");
      return true;}
    function updateCheckNav(c){const bad=badIdxs();checkNav.hidden=!bad.length;
      if(bad.length&&checkIdx<0)checkLabel.textContent="有 "+bad.length+" 行待核对";
@@ -3026,7 +3083,7 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
    num.oninput=()=>{d.number=num.value;d.sourceHint="";if(!d.sourceManual)d.source=T.orderMark(d.number).source;if(d.ticketHeader)drawIdentity();changed();};
    total.oninput=()=>{d.printed=total.value;changed();};
    ack[1].onchange=()=>{d.reviewed=ack[1].checked;writeDraft(d);};
-   function rowCards(){rowsWrap.replaceChildren();d.rows.forEach((r,i)=>{const isBad=!!(r.uncertain||!T.whole(r.qty));const box=E("section","ticketRow entryRow"+(isBad?" rowBad":""));box.dataset.rowId=r.id;
+   function rowCards(){rowsWrap.replaceChildren();d.rows.forEach((r,i)=>{const rowChecks=deriveChecks(r),isBad=rowChecks.length>0;const box=E("section","ticketRow entryRow"+(isBad?" rowBad":""));box.dataset.rowId=r.id;
      const del=button("移除本行",()=>{if(d.rows.length===1)T.fail("至少保留一行商品。");d.rows.splice(i,1);changed();rowCards();},"secondary");
      if(d.rows.length===1)del.hidden=true;
      if(d.origin==="manual"||!r.name){
@@ -3034,12 +3091,13 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
      }else{
        const details=E("details","editProduct"),title=E("summary","productSummary");
        const paint=()=>title.replaceChildren(group("entryTitle",E("strong","itemTitle",r.name+(r.spec?" · "+r.spec:"")),unitQuantity(r.qty)),group("sides",productMeta(r),T.riskWord(s,r)?riskBadge():null));
-       paint();details.open=!!(r.uncertain||!T.whole(r.qty));details.append(title,goodsFields(r,()=>{paint();changed();}),del);box.append(details);
+       paint();details.open=isBad;details.append(title,goodsFields(r,()=>{paint();changed();}),del);box.append(details);
      }
      const tools=actions(button("🔊 读这一行",()=>{Local.unlock();Local.say("第"+(i+1)+"行，"+(r.name||"待核对商品")+"，"+(T.whole(r.qty)?r.qty+"件":"件数待核对")+"。",true);},"secondary"),
-       r.box?button("📍 在原票上定位",()=>{const el=document.querySelector('[data-ocr-row="'+r.id+'"]');if(el){el.closest("details")&&(el.closest("details").open=true);el.scrollIntoView({block:"center",behavior:"smooth"});el.classList.add("flash");setTimeout(()=>el.classList.remove("flash"),1800);}else toast("原票照片不在本页，无法定位。");},"secondary locateBtn"):null);
+       r.box?button("◎ 看原票"+(isBad?"："+rowChecks.map(c=>FIELD_LABEL[c.field]).join("、"):""),()=>locateField(r,rowChecks[0]?.field),"secondary locateBtn"):null);
      box.append(tools);
-     if(isBad)box.append(P("⚠ 核对："+((r.checks||[]).length?r.checks.map(c=>c.label).join("；"):"对照原票确认品名和件数")+(r.box?"（点「在原票上定位」看红框）":"")+"。","fine checkWhy"));rowsWrap.append(box);});}
+     if(isBad)box.append(group("checkChips",...rowChecks.map(c=>button("核对"+FIELD_LABEL[c.field]+" · "+c.label,()=>locateField(r,c.field),"checkChip"))));
+     rowsWrap.append(box);});}
    rowCards();
    const quick=E("textarea");quick.rows=4;quick.setAttribute("aria-label","粘贴商品行");quick.placeholder="鲜牛奶 | 000328 | 2 | 250 mL | 90 | 冷藏";
    const paste=fold("粘贴多行商品",P("每行依次填品名 | 尾码或全码 | 件数 | 规格 | 货架 | 温区。编码可留空，末三列可省略。"),quick,button("加入这些行",()=>{
@@ -3053,13 +3111,13 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
      if(d.batch){await change(x=>{x.inbox=(x.inbox||[]).filter(v=>v.id!==d.id);});clearReceiptDraft(d);batchReview(null,"",d.entry);return;}
      clearReceiptDraft(d);frames.length=0;close();render();},"btn outline"))),"btn outline");
 const note=control("text",d.packNote||"",300);note.placeholder="如需加冰袋，请在此填写";note.oninput=()=>{d.packNote=note.value.trim();changed()}
- const readout=button("🔊 朗读备注和全部商品",()=>{Local.unlock();const parts=[];const nt=[d.packNote,d.customerNote].filter(Boolean).join("。");if(nt)parts.push("顾客备注。"+nt);d.rows.forEach((r,i)=>parts.push("第"+(i+1)+"行，"+(r.name||"待核对商品")+"，"+(T.whole(r.qty)?r.qty+"件":"件数待核对")));const badRows=d.rows.map((r,i)=>({r,i})).filter(x=>x.r.uncertain||!T.whole(x.r.qty));if(badRows.length)parts.push("其中"+badRows.length+"行待核对："+badRows.map(x=>"第"+(x.i+1)+"行"+((x.r.checks||[]).length?x.r.checks.map(c=>c.label).join("，"):"对照原票")).join("；"));Local.say(parts.join("。")+"。",true);},"secondary");
+ const readout=button("🔊 朗读备注和全部商品",()=>{Local.unlock();const parts=[];const nt=[d.packNote,d.customerNote].filter(Boolean).join("。");if(nt)parts.push("顾客备注。"+nt);d.rows.forEach((r,i)=>parts.push("第"+(i+1)+"行，"+(r.name||"待核对商品")+"，"+(T.whole(r.qty)?r.qty+"件":"件数待核对")));const badRows=d.rows.map((r,i)=>({r,i})).filter(x=>deriveChecks(x.r).length);if(badRows.length)parts.push("其中"+badRows.length+"行待核对："+badRows.map(x=>"第"+(x.i+1)+"行，核对"+deriveChecks(x.r).map(c=>FIELD_LABEL[c.field]).join("和")).join("；"));Local.say(parts.join("。")+"。",true);},"secondary");
  const notes=stack(readout,field("打包备注 · 开始和装齐时播报",note),d.customerNote?P("其他备注（也会播报） · "+d.customerNote,"fine"):null);
    host.append(field("小票单号",num),readback,notes,identity,deliveryFields(d.deliveryAt,d.editing?T.get(s,d.editing).start:Date.now(),v=>{d.deliveryAt=v;changed();}),group("receiptTotals",field("票面总件数",total),stats),rowsWrap,
      actions(button("添加商品",()=>{if(d.rows.length>=500)T.fail("一单最多 500 行。");d.rows.push(T.row());rowCards();changed();rowsWrap.lastElementChild?.scrollIntoView({block:"start"});}),button("重新拍票",()=>photoScreen(false,d.entry))),paste,status,ack[0],checkNav,
      group("stickyFoot draftActions",actions(discard,submit)));
    const packingNote=d.origin==="photo"&&d.entry==="pack"?P("按原票行序核对商品。点「准备打包」后显示装袋顺序。","fine"):null;
-   if(d.origin==="photo"&&!d.batch&&window.__spokenDraft!==d.id){window.__spokenDraft=d.id;const nt=[d.packNote,d.customerNote].filter(Boolean).join("。");const bad=d.rows.filter(r=>r.uncertain||!T.whole(r.qty)).length;Local.unlock();Local.say((nt?"顾客备注。"+nt+"。":"")+"共"+d.rows.length+"行商品"+(bad?"，"+bad+"行待核对，红框已标出":"")+"。",true);}
+   if(d.origin==="photo"&&!d.batch&&window.__spokenDraft!==d.id){window.__spokenDraft=d.id;const nt=[d.packNote,d.customerNote].filter(Boolean).join("。");const badRows=d.rows.map((r,i)=>({r,i})).filter(x=>deriveChecks(x.r).length);Local.unlock();Local.say((nt?"顾客备注。"+nt+"。":"")+"共"+d.rows.length+"行商品"+(badRows.length?"，"+badRows.length+"行待核对："+badRows.map(x=>"第"+(x.i+1)+"行核对"+deriveChecks(x.r).map(c=>FIELD_LABEL[c.field]).join("和")).join("；"):"")+"。",true);}
    show("draft",d.editing?"对照小票更正":d.origin==="photo"?"核对小票识别结果":reviewForSwitch===d.id?"核对小票":"手动建单",packingNote,d.origin==="photo"&&!d.batch?imageView(frames,0,d.rows,d.noteBox):null,host);refresh();
    if(d.origin==="photo"&&badIdxs().length)requestAnimationFrame(()=>setTimeout(()=>jumpBad(0),60));
    if(retryTicket&&T.norm(d.number)&&draftNeedsTicket(d))return openScan("ticket",d.id,null,d);
@@ -3099,7 +3157,7 @@ if(busy||preparing||!frames.length)return;
        for(const [idx,fr] of frames.entries()){
          if(fr.result&&fr.resultMode===mode){fr.error=false;continue;}const abort=new AbortController();controller=abort;
          report("正在识别第 "+(idx+1)+"／"+frames.length+" 张…");
-try{const j=await Local.recognize(fr.data,abort.signal,multi,!multi&&frames.length>1);
+try{const j=await Local.recognize(fr.data,abort.signal,multi,!multi&&frames.length>1,new Set((s.catalog||[]).map(p=>p.code)));
 
            await window.TicketCode.readPhoto(fr.data,j,abort.signal);
            if(gen!==generation||sheetName!=="photo"||abort.signal.aborted)return;
@@ -4009,7 +4067,9 @@ toggle("中文语音 · 商品与两次打包备注",Local.enabled,async v=>{Loc
  }catch(e){problem(e.message||"无法读取备份。");}};up.click();}
  try{const probe=KEY+".probe";localStorage.setItem(probe,"1");localStorage.removeItem(probe);}catch{unavailable();}
 
- s=read();if(s.active||s.mode==="packOnly"||s.orders.some(o=>o.stage==="pack")||s.inbox?.some(d=>T.batchEntry(d)==="pack"))page="pack";loadDraft();updateLists();render();tick();if(s.active&&!s.orders.find(o=>o.id===s.active)?.paused)focusNext();setInterval(tick,1000);
+ s=read();s.catalog??=[];if(!s.catalog.length&&s.orders.length){try{T.learnCatalog(s,s.orders.flatMap(o=>o.rows||[]));}catch{}}
+ Local.preload?.();
+ if(s.active||s.mode==="packOnly"||s.orders.some(o=>o.stage==="pack")||s.inbox?.some(d=>T.batchEntry(d)==="pack"))page="pack";loadDraft();updateLists();render();tick();if(s.active&&!s.orders.find(o=>o.id===s.active)?.paused)focusNext();setInterval(tick,1000);
 })();
 
 </script></body></html>

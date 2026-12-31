@@ -136,7 +136,7 @@ async function read(file,fast){
  const lines=rows.map(r=>r.text);lines.rows=rows;lines.image=r.image;lines.metrics=r.metrics
  return lines
 }
-async function recognize(data,signal,multi,part){
+async function recognize(data,signal,multi,part,catalogCodes){
  const blob=await(await fetch(data)).blob();
  // Fast pass (PP-OCRv6 tiny): accept when the parse is structurally complete
  // and quantities reconcile with the printed total. Do NOT gate on
@@ -150,8 +150,13 @@ async function recognize(data,signal,multi,part){
   const fast=parse(await read(blob,true));signal.throwIfAborted();
   const structural=fast.items.filter(i=>i.quantity===""||!i.name||i.name==="待核对商品"||i.code.length<10).length;
   const garbled=fast.items.filter(i=>i.score<.6).length;
+  // Known-product fast lane: if most codes are in the confirmed catalog, the
+  // name comes from the catalog, so garbled name OCR no longer forces the
+  // slow small-model pass. Digits (code/qty/total) are what tiny must get right.
+  const known=catalogCodes?fast.items.filter(i=>catalogCodes.has(i.code)).length:0;
+  const catalogLane=fast.items.length>=3&&known>=Math.ceil(fast.items.length*.8);
   if(fast.items.length>=3&&fast.number&&fast.total_units!==""&&!fast.totalMismatch
-     &&structural===0&&garbled<=Math.ceil(fast.items.length/4)){fast.fastPass=true;
+     &&structural===0&&(garbled<=Math.ceil(fast.items.length/4)||catalogLane)){fast.fastPass=true;fast.catalogLane=catalogLane;
      // Build small sessions now (idle, after this receipt) so a later receipt
      // that does need the upgrade does not pay fetch+untar+session-create
      // inside recognize(). Not during warm(): that competed with tiny.
@@ -178,7 +183,7 @@ async function make(text){
  w.onerror=e=>{clearTimeout(t);w=null;reject(Error(e.message||"语音加载失败"))}
  w.postMessage({id,text})
  })
- try{const keys=await cache.keys();if(keys.length>=100)await cache.delete(keys[0]);await cache.put(url,new Response(pcm.buffer))}catch{}
+ try{const keys=await cache.keys();if(keys.length>=800)for(const k of keys.slice(0,100))await cache.delete(k);await cache.put(url,new Response(pcm.buffer))}catch{}
  return pcm
 }
 let synth=Promise.resolve()
@@ -189,10 +194,17 @@ function say(txt,important=false){
  const token=epoch
  return chain=chain.then(async()=>{
  if(token!==epoch||!important&&last!==txt)return
- const segs=txt.split(/(?<=[。！？；])/).map(x=>x.trim()).filter(Boolean);
- const parts=[];for(const seg of segs){parts.push(await get(seg));if(token!==epoch)return;}
- const gap=Math.round(22050*.25),data=new Float32Array(parts.reduce((a,p)=>a+p.length,0)+gap*Math.max(0,parts.length-1));
- let off=0;for(const p of parts){data.set(p,off);off+=p.length+gap;}
+ // Fragment cache: split into clauses ("第2行" / product name / "2件" /
+ // fixed phrases) so each fragment is synthesized once and reused across
+ // orders. Sentence-final punctuation gets a longer pause than commas.
+ const frags=[];
+ for(const seg of txt.split(/(?<=[。！？；])/).map(x=>x.trim()).filter(Boolean)){
+   const clauses=seg.replace(/[。！？；]$/,"").split(/[，、]/).map(x=>x.trim()).filter(Boolean);
+   clauses.forEach((c,i)=>frags.push({text:c,gap:i<clauses.length-1?.07:.25}));
+ }
+ const parts=[];for(const f of frags){parts.push({pcm:await get(f.text),gap:Math.round(22050*f.gap)});if(token!==epoch)return;}
+ const data=new Float32Array(parts.reduce((a,p)=>a+p.pcm.length+p.gap,0));
+ let off=0;for(const p of parts){data.set(p.pcm,off);off+=p.pcm.length+p.gap;}
  if(token!==epoch||!important&&last!==txt)return
  if(!ac||ac.state!=="running")throw Error("请点按屏幕后重播")
  const buf=ac.createBuffer(1,data.length,22050);buf.copyToChannel(data,0)
@@ -232,5 +244,16 @@ if("serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").then(
  if(!window.crossOriginIsolated&&navigator.serviceWorker.controller){const n=+(sessionStorage.packCoi||0);if(n<3){sessionStorage.packCoi=n+1;location.reload();}}})
 }).catch(()=>update("未能安装离线缓存，请使用本机 HTTP 服务")) 
 else update("请从 localhost 或 HTTPS 打开")
-return {notes,parse,score,read,recognize,say,guide,get,unlock,stop,warm(){import("./ocr.js").then(m=>m.warm?.()).catch(()=>{})},get enabled(){return enabled},set enabled(x){enabled=x;stop();localStorage.packSpeech=x?"on":"off"},get status(){return status},get progress(){return progress},async install(){if(installPrompt){await installPrompt.prompt();installPrompt=null}else alert("在 Chrome 菜单选择「添加到主屏幕」→「安装」。若无安装选项，请在独立 Chrome 窗口中打开。")}}
+let preloaded=false;
+function preload(){if(preloaded)return;preloaded=true;
+ // App-open preload so scanning/reading is ready immediately: OCR tiny
+ // sessions first, then TTS worker+sessions, then common fragments idle.
+ import("./ocr.js").then(m=>m.warm?.()).catch(()=>{});
+ get("你好").catch(()=>{});
+ const common=["请加冰袋","含冰品","顾客备注","核对品名","核对编码","核对件数","件数待核对",
+  ...Array.from({length:20},(_,i)=>(i+1)+"件"),...Array.from({length:20},(_,i)=>"第"+(i+1)+"行")];
+ const idle=window.requestIdleCallback||(f=>setTimeout(f,1500));
+ idle(()=>{for(const t of common)get(t).catch(()=>{});});
+}
+return {notes,parse,score,read,recognize,say,guide,get,unlock,stop,preload,warm(){import("./ocr.js").then(m=>m.warm?.()).catch(()=>{})},get enabled(){return enabled},set enabled(x){enabled=x;stop();localStorage.packSpeech=x?"on":"off"},get status(){return status},get progress(){return progress},async install(){if(installPrompt){await installPrompt.prompt();installPrompt=null}else alert("在 Chrome 菜单选择「添加到主屏幕」→「安装」。若无安装选项，请在独立 Chrome 窗口中打开。")}}
 })()
