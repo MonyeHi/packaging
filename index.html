@@ -448,7 +448,13 @@ dialog{padding:1rem 1rem .9rem}
 .draftForm .btn:not(.mainBtn){background:#eef2ea;color:var(--green);border:1px solid #d8dfd2;font-weight:600}
 .receiptTotals{grid-template-columns:7rem minmax(0,1fr);align-items:center}
 .close:focus-visible{outline:2px solid #194a3855;outline-offset:1px}
-.checkNav strong{white-space:nowrap}
+.checkNav strong{white-space:normal}
+.checkNav button{min-height:44px}
+.checkNav{bottom:calc(4.6rem + env(safe-area-inset-bottom))}
+.rowTools{flex-wrap:wrap}.rowTools .confirmLine{font-weight:700;color:var(--white);background:var(--green);min-height:42px}
+.lineOK{font-size:.84rem;color:var(--green);font-weight:650}
+.draftForm .reviewIssue{background:#fff2db;color:#823e0c;border-radius:.55rem;padding:.65rem;line-height:1.45;font-size:.91rem}
+@media(max-width:380px){.rowTools .toolBtn{padding-inline:.38rem}.checkNav button{padding-inline:.55rem}}
 </style></head><body>
 <header class="topbar"><div class="wrap topinner"><div class="wordmark"><span class="mark" aria-hidden="true"><i></i></span><h1>拣货打包终端</h1></div><span class="device" id="device">本机保存</span></div></header>
 <div class="wrap"><div id="workTop">
@@ -2989,7 +2995,9 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
  }
 
  const FIELD_LABEL={name:"品名",code:"编码",quantity:"件数"};
+ function rowSignature(r){return JSON.stringify([r.name,r.spec,r.code,r.qty,!!r.tailOnly])}
  function deriveChecks(r){
+   if(r.checkedLine===rowSignature(r))return [];
    const byField=new Map();for(const c of r.checks||[])byField.set(c.field,c);
    const out=[...byField.values()],has=f=>out.some(c=>c.field===f);
    const code=T.norm(r.code||"");
@@ -3000,6 +3008,7 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
      else if(code.length<10)out.push({field:"code",label:"编码不完整，只有 "+code.length+" 位"});
    }
    if(!has("quantity")&&!T.whole(r.qty))out.push({field:"quantity",label:"件数没读到"});
+   if(!out.length&&r.uncertain)out.push({field:"name",label:"请对照原票核对商品"});
    return out;
  }
  function fieldBox(r,field){
@@ -3193,28 +3202,60 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
    const source=select([["auto","自动识别"],["","未指定"],...T.sources.map(v=>[v,T.sourceNames[v]])],d.sourceManual?T.cleanSource(d.source):"auto");
    const num=control("text",d.number,120),total=control("text",d.printed,9),short=E("strong","shortNumber","—");
    num.placeholder="如 W-001，可粘贴完整单号";num.spellcheck=false;num.autocapitalize="characters";total.inputMode="numeric";total.placeholder="选填";
-   const stats=P("","summaryText"),status=P("","sr"),ack=inline("已对照原票核实提示项",d.reviewed);status.hidden=true;status.setAttribute("role","status");
+   const stats=P("","summaryText"),status=P("","reviewIssue"),ack=inline("已核对整单提示",d.reviewed);status.hidden=true;status.setAttribute("role","status");
    const host=E("div","draftForm"), submit=button(d.editing?"保存更正":d.entry==="pack"?"准备打包":"建单计时",async()=>{
      const c=T.checks(d,s);
+     if(badIdxs().length){jumpBad(0);toast("请先确认待核对的商品行。");return;}
      if(c.errors.length||(c.notes.length&&!d.reviewed)){
-       if(!jumpBad(0))ack[0].scrollIntoView({block:"center",behavior:"smooth"});
-       toast(c.errors[0]||"请先核对红框行，再勾选已核对。");return;}
+       status.hidden=false;status.textContent=[...c.errors,...c.notes].join("　");
+       status.scrollIntoView({block:"center",behavior:"smooth"});
+       toast(c.errors[0]||"请对照原票核对整单提示。");return;}
      const o=await change(x=>submitTicket(x,d));await afterTicket(d,o);
    },"btn mainBtn wide"),rowsWrap=E("div");
-   let checkIdx=-1;const checkLabel=E("strong","",""),checkBtn=button("下一个待核对",()=>jumpBad(checkIdx+1),"");
+   let currentRow=null,lockedUntil=0;
+   const checkLabel=E("strong","",""),checkBtn=button("确认本行",()=>{
+     const i=d.rows.indexOf(currentRow);if(i<0)return jumpBad(0);
+     const card=rowsWrap.children[i],rect=card.getBoundingClientRect();
+     if(rect.height&& (rect.top>=checkNav.getBoundingClientRect().top||rect.bottom<=$("sheetTitle").getBoundingClientRect().bottom))return jumpBad(badIdxs().indexOf(i));
+     confirmLine(i);
+   },"");
    const checkNav=group("checkNav",checkLabel,checkBtn);checkNav.hidden=true;
-   const badIdxs=()=>d.rows.map((r,i)=>deriveChecks(r).length?i:-1).filter(i=>i>=0);
+   const badIdxs=()=>d.origin==="photo"?d.rows.map((r,i)=>deriveChecks(r).length?i:-1).filter(i=>i>=0):[];
+   function pointAt(i){
+     currentRow=d.rows[i];checkLabel.textContent="剩 "+badIdxs().length+" 行待核对";
+     checkBtn.textContent="确认第 "+(i+1)+" 行";
+   }
    function jumpBad(n){const bad=badIdxs();if(!bad.length)return false;
-     checkIdx=((n%bad.length)+bad.length)%bad.length;const i=bad[checkIdx];
+     const i=bad[Math.max(0,n)%bad.length];pointAt(i);
      const el=rowsWrap.children[i];if(!el)return false;
-     el.querySelector("details.editProduct")&&(el.querySelector("details.editProduct").open=true);
+     const det=el.querySelector("details.editProduct");if(det)det.open=true;
      el.scrollIntoView({block:"center",behavior:"smooth"});
-     el.classList.add("rowFlash");setTimeout(()=>el.classList.remove("rowFlash"),2000);
-     checkLabel.textContent="待核对 "+(checkIdx+1)+"/"+bad.length+" · 第"+(i+1)+"行";
+     el.classList.add("rowFlash");setTimeout(()=>el.classList.remove("rowFlash"),1000);
      return true;}
+   function confirmLine(i){
+     const r=d.rows[i];if(!r||!badIdxs().includes(i)||Date.now()<lockedUntil)return;
+     const invalid=(idx,message)=>{
+       pointAt(i);checkLabel.textContent=message;
+       const card=rowsWrap.children[i],details=card.querySelector("details.editProduct");
+       if(details)details.open=true;
+       const input=card.querySelectorAll(".goodsTop input")[idx];input?.focus();input?.select();
+     };
+     if(!T.norm(r.name)||T.norm(r.name)==="待核对商品")return invalid(0,"请先填写商品名");
+     const n=T.whole(r.qty);if(!Number.isInteger(n)||n<1||n>9999)return invalid(1,"请填写实发件数");
+     lockedUntil=Date.now()+350;
+     r.checkedLine=rowSignature(r);r.uncertain=false;
+     for(const b of $("sheetBody").querySelectorAll("[data-ocr-row]"))if(b.dataset.ocrRow===r.id){b.classList.remove("bad");b.querySelector(".ocrTag")?.remove();b.setAttribute("aria-label","第 "+(i+1)+" 行已核对")}
+     rowCards();changed();
+     const bad=badIdxs();
+     if(bad.length){jumpBad(bad.findIndex(v=>v>i));return;}
+     if(!status.hidden)status.scrollIntoView({block:"center",behavior:"smooth"});
+     else{const card=rowsWrap.children[i];card?.scrollIntoView({block:"nearest"});$("live").textContent="商品行已全部核对";}
+   }
    function updateCheckNav(c){const bad=badIdxs();checkNav.hidden=!bad.length;
-     if(bad.length&&checkIdx<0)checkLabel.textContent="有 "+bad.length+" 行待核对";
-     ack[0].hidden=!(c.notes.length||bad.length);}
+     if(bad.length)pointAt(bad.includes(d.rows.indexOf(currentRow))?d.rows.indexOf(currentRow):bad[0]);
+     ack[0].hidden=!!bad.length||!c.notes.length||!!c.errors.length;
+     status.hidden=!!bad.length||!status.textContent;
+   }
    function refresh(){const c=T.checks(d,s),cnt=T.skuCount(c.rows.filter(r=>r.name||r.code));stats.textContent=T.total(c.rows)+" 件 · "+cnt+" 种商品"+(d.entry==="pack"?"":" · 拣货 "+(10+Math.max(0,cnt-10))+" 分钟");
      const mark=T.orderMark(d.number),guess=mark.letter?mark.source:T.cleanSource(d.sourceHint);
      short.textContent=mark.short||"—";source.disabled=!!mark.source;if(mark.source){source.value="auto";d.sourceManual=false;d.source=mark.source;}source.children[0].textContent=guess?T.sourceNames[guess]+" · 自动":d.number?"未指定 · 自动":"自动识别";
@@ -3227,19 +3268,33 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
    num.oninput=()=>{d.number=num.value;d.sourceHint="";if(!d.sourceManual)d.source=T.orderMark(d.number).source;if(d.ticketHeader)drawIdentity();changed();};
    total.oninput=()=>{d.printed=total.value;changed();};
    ack[1].onchange=()=>{d.reviewed=ack[1].checked;writeDraft(d);};
-   function rowCards(){rowsWrap.replaceChildren();d.rows.forEach((r,i)=>{const rowChecks=deriveChecks(r),isBad=rowChecks.length>0;const box=E("section","ticketRow entryRow"+(isBad?" rowBad":""));box.dataset.rowId=r.id;
+   function rowCards(){rowsWrap.replaceChildren();d.rows.forEach((r,i)=>{const rowChecks=deriveChecks(r),isBad=d.origin==="photo"&&rowChecks.length>0;const box=E("section","ticketRow entryRow"+(isBad?" rowBad":""));box.dataset.rowId=r.id;
+     const select=()=>{if(d.origin==="photo"&&deriveChecks(r).length)pointAt(i)};
+     box.addEventListener("focusin",select);box.addEventListener("pointerdown",select);
+     function editLine(){
+       if(r.checkedLine&&r.checkedLine!==rowSignature(r)){
+         delete r.checkedLine;r.uncertain=true;
+         box.querySelector(".lineOK")?.remove();box.classList.add("rowBad");
+         const tools=box.querySelector(".rowTools");tools?.prepend(lineButton());
+         box.querySelector(".checkNote")?.remove();tools?.before(P("已修改，请重新核对","checkNote"));
+       }
+       select();changed();
+     }
+     const lineButton=()=>button("确认本行",()=>confirmLine(i),"toolBtn confirmLine");
      const del=button("移除",()=>{if(d.rows.length===1)T.fail("至少保留一行商品。");d.rows.splice(i,1);changed();rowCards();},"toolBtn danger");
      if(d.rows.length===1)del.hidden=true;
      if(d.origin==="manual"||!r.name){
-       box.append(group("sides",E("span","kicker","商品 "+(i+1))),goodsFields(r,changed,true,true));
+       box.append(group("sides",E("span","kicker","商品 "+(i+1))),goodsFields(r,editLine,true,true));
      }else{
        const details=E("details","editProduct"),title=E("summary","productSummary");
        const paint=()=>title.replaceChildren(group("entryTitle",E("strong","itemTitle",r.name+(r.spec?" · "+r.spec:"")),unitQuantity(r.qty)),group("sides",productMeta(r),T.riskWord(s,r)?riskBadge():null));
-       paint();details.open=isBad;details.append(title,goodsFields(r,()=>{paint();changed();},true,true));box.append(details);
+       paint();details.open=isBad;details.append(title,goodsFields(r,()=>{paint();editLine();},true,true));box.append(details);
      }
      if(isBad)box.append(button("需核对："+rowChecks.map(c=>c.label).join("；")+(r.box?"  › 看原票":""),()=>locateField(r,rowChecks[0]?.field),"checkNote"));
      const tools=group("rowTools",button("朗读",()=>{Local.stop();Local.unlock();Local.say("第"+(i+1)+"行，"+(r.name||"待核对商品")+"，"+(T.whole(r.qty)?r.qty+"件":"件数待核对")+"。",true);},"toolBtn"),
        r.box?button("看原票",()=>locateField(r,rowChecks[0]?.field),"toolBtn"):null,del);
+     if(isBad)tools.prepend(lineButton());
+     else if(r.checkedLine)tools.prepend(E("span","lineOK","✓ 已核对"));
      box.append(tools);
      rowsWrap.append(box);});}
    rowCards();
@@ -3256,7 +3311,7 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
      clearReceiptDraft(d);frames.length=0;close();render();},"btn outline"))),"btn outline");
 const note=control("text",d.packNote||"",300);note.placeholder="如需加冰袋，请在此填写";note.oninput=()=>{d.packNote=note.value.trim();changed()}
  const readout=button("朗读备注和全部商品",()=>{const parts=[];d.rows.forEach((r,i)=>parts.push("第"+(i+1)+"行，"+(r.name||"待核对商品")+"，"+(T.whole(r.qty)?r.qty+"件":"件数待核对")));const badRows=d.rows.map((r,i)=>({r,i})).filter(x=>deriveChecks(x.r).length);if(badRows.length)parts.push("其中"+badRows.length+"行待核对："+badRows.map(x=>"第"+(x.i+1)+"行，核对"+deriveChecks(x.r).map(c=>FIELD_LABEL[c.field]).join("和")).join("；"));Local.review(d.editing||d.id,orderNote(d),parts.join("。")+"。");},"secondary");
- const notes=stack(readout,field("打包备注 · 未听完会补播，封袋前重播",note),d.customerNote?P("其他备注（也会播报） · "+d.customerNote,"fine"):null);
+ const notes=stack(readout,field("打包备注",note),d.customerNote?P("其他备注 · "+d.customerNote,"fine"):null);
    host.append(field("小票单号",num),readback,notes,identity,deliveryFields(d.deliveryAt,d.editing?T.get(s,d.editing).start:Date.now(),v=>{d.deliveryAt=v;changed();}),group("receiptTotals",field("票面总件数",total),stats),rowsWrap,
      actions(button("添加商品",()=>{if(d.rows.length>=500)T.fail("一单最多 500 行。");d.rows.push(T.row());rowCards();changed();rowsWrap.lastElementChild?.scrollIntoView({block:"start"});}),button("重新拍票",()=>photoScreen(false,d.entry))),paste,status,ack[0],checkNav,
      group("stickyFoot draftActions",actions(discard,submit)));
@@ -3267,7 +3322,35 @@ const note=control("text",d.packNote||"",300);note.placeholder="如需加冰袋�
    if(retryTicket&&T.norm(d.number)&&draftNeedsTicket(d))return openScan("ticket",d.id,null,d);
  }
 
+ // Keep a saved credential separate from all exportable order data.
  let remoteKey="";
+ async function vault(op,record){
+   if(!window.indexedDB||!window.crypto?.subtle)throw Error("当前浏览器无法保存密钥，请使用 HTTPS 或本机服务。");
+   const db=await new Promise((ok,no)=>{
+     const q=indexedDB.open("pickpack.credentials",1);
+     q.onupgradeneeded=()=>q.result.createObjectStore("keys");
+     q.onsuccess=()=>ok(q.result);q.onerror=()=>no(Error("无法打开密钥存储。"));
+   });
+   try{return await new Promise((ok,no)=>{
+     const tx=db.transaction("keys",op==="get"?"readonly":"readwrite"),os=tx.objectStore("keys");
+     const req=op==="put"?os.put(record,"deepseek"):op==="delete"?os.delete("deepseek"):os.get("deepseek");
+     tx.oncomplete=()=>ok(req.result);tx.onabort=()=>no(Error("密钥存储失败，请检查浏览器权限和剩余空间。"));
+   })}finally{db.close()}
+ }
+ async function persistSecret(value){
+   if(!window.crypto?.subtle)throw Error("请使用 HTTPS 或本机服务。");
+   const key=await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+   const iv=crypto.getRandomValues(new Uint8Array(12));
+   const data=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(value));
+   await vault("put",{key,iv,data});
+ }
+ async function availableSecret(){
+   if(remoteKey)return remoteKey;
+   const record=await vault("get").catch(()=>null);
+   if(!record)return "";
+   try{return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:record.iv},record.key,record.data))}
+   catch{toast("本机密钥无法读取，请到设置重新保存。");return ""}
+ }
  function photoScreen(overwrite=false,entry="pick",mode=scanMode){Local.warm?.();
    const previous=loadDraft();if(!overwrite&&usedDraft(previous))return show("existing","还有一份录单草稿",P("新小票读完后才会替换草稿。"),actions(button("另拍小票",()=>{photoQueues[entry].length=0;photoScreen(true,entry,mode);}),button("继续草稿",()=>editDraft(),"btn mainBtn")));
    const frames=photoQueues[entry];
@@ -3303,8 +3386,8 @@ if(busy||preparing||!frames.length)return;
          if(fr.result&&fr.resultMode===mode){fr.error=false;continue;}const abort=new AbortController();controller=abort;
          report("正在识别第 "+(idx+1)+"／"+frames.length+" 张…");
 try{const j=await Local.recognize(fr.data,abort.signal,multi,!multi&&frames.length>1,new Set((s.catalog||[]).filter(p=>T.catalogHit(s,p.code)).map(p=>p.code)),
-           remoteKey?async()=>{abort.signal.throwIfAborted();if(!remoteKey||!window.confirm("第 "+(idx+1)+" 张本机识别不完整。是否将这张完整小票发给 DeepSeek？可能含收件信息并产生费用。取消可保留本机结果。"))return null;
-             report("正在使用 DeepSeek 识别第 "+(idx+1)+" 张…");return remoteKey}:null);
+           async()=>{const credential=await availableSecret();abort.signal.throwIfAborted();if(!credential||!window.confirm("第 "+(idx+1)+" 张本机识别不完整。是否将这张完整小票发给 DeepSeek？可能含收件信息并产生费用。取消可保留本机结果。"))return null;
+             report("正在使用 DeepSeek 识别第 "+(idx+1)+" 张…");return credential});
 
            await window.TicketCode.readPhoto(fr.data,j,abort.signal);
            if(gen!==generation||sheetName!=="photo"||abort.signal.aborted)return;
@@ -4186,11 +4269,24 @@ P("按关键词调整商品顺序，易碎品最后。","fine"),
    for(const a of s.areas)maps.append(button(a.shelf+" · "+a.zone+" → "+a.name,()=>mapForm("areas",a)));maps.append(button("＋ 增加货架默认项",()=>mapForm("areas"),"btn mainBtn compact"));
    const products=stack();for(const a of s.products){const b=button("",()=>mapForm("products",a),"mapProduct");b.append(E("strong","",a.name+(a.spec?" · "+a.spec:"")),productMeta(a));products.append(b);}
    products.append(button("＋ 增加具体商品",()=>mapForm("products"),"btn mainBtn compact"));
-const secret=control("password","",250);secret.placeholder="输入本次使用的 API Key";secret.autocomplete="off";
+const secret=control("password","",250);secret.placeholder="输入新的 API Key";secret.autocomplete="off";secret.spellcheck=false;
+ const keyStatus=E("strong","","DeepSeek 备用识别");
+ async function showKeyStatus(){
+   const saved=await vault("get").then(Boolean).catch(()=>false);
+   keyStatus.textContent="DeepSeek 备用识别 · "+(remoteKey?"本次启用":saved?"已保存到本机":"未启用");
+ }
+ void showKeyStatus();
+ const getInput=()=>{const value=secret.value.trim();if(!value||/\s/.test(value))T.fail("请填写有效的密钥。");return value};
+ const saveKey=button("保存到本机",async()=>{
+   const value=getInput();saveKey.disabled=true;
+   try{await persistSecret(value);remoteKey="";secret.value="";await showKeyStatus();toast("已保存，刷新后仍可使用。")}
+   finally{saveKey.disabled=false}
+ },"btn mainBtn compact");
  const auth=stack(P("已缓存 "+(s.catalog||[]).length+" 款商品 · 15 天未使用自动移除。同名同规格保留最新编码。","fine"),
  P("打包模式下，长单号交叉验证、商品编码和实发件数全部匹配时直接装袋。","fine"),
- E("strong","","DeepSeek 备用识别 · "+(remoteKey?"已启用":"未启用")),field("仅限本次页面，刷新后清除",secret),
- actions(button("本次启用",()=>{if(!secret.value.trim())T.fail("请先输入密钥");remoteKey=secret.value.trim();secret.value="";render()}),button("停用并清除",()=>{remoteKey="";secret.value="";render()})),
+ keyStatus,field("DeepSeek API Key",secret),
+ actions(saveKey,button("清除密钥",async()=>{remoteKey="";secret.value="";await vault("delete");await showKeyStatus();toast("本机密钥已清除。")})),
+ fold("更多选项",button("仅本次使用",async()=>{remoteKey=getInput();secret.value="";await showKeyStatus();toast("刷新后恢复本机设置。")}),P("本机密钥不会随订单导出。请仅在私人设备上保存。","fine")),
  P("两次本机识别未读清后，逐张询问是否发送完整照片。可能包含个人信息并产生费用。远程结果需核对。","fine"));
 
 
