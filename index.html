@@ -2,7 +2,7 @@
 <!doctype html>
 <html lang="zh-CN" data-font="large"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#194a38"><meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' data: blob:;object-src 'none'"><link rel="manifest" href="./app.webmanifest"><script src="./local.js"></script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https://api.deepseek.com data: blob:;object-src 'none'"><link rel="manifest" href="./app.webmanifest"><script src="./local.js"></script>
 
 <title>拣货打包终端</title><style>:root{font-size:19px;--ink:#172d26;--green:#194a38;--deep:#103c2c;--paper:#f4f3eb;--white:#fffef9;--muted:#506058;--line:#cdd4c8;--mint:#e8eee3;--orange:#8b360e;--warm:#fff1da;--radius:18px;color-scheme:light}
 :root[data-font=larger]{font-size:23px}
@@ -938,7 +938,7 @@ dialog{padding:1rem 1rem .9rem}
     if(d.longId)saved.longId=d.longId;
     if(d.longId||manualTicket(d))saved.longSource=d.longSource;
     if(d.ticketRead)saved.ticketRead={...d.ticketRead};
-    learnCatalog(s,x.rows);
+    learnCatalog(s,x.rows,at);
     s.orders.push(saved);
     if(!s.clock.shift)s.clock.shift={id:ident(),start:at,last:0,next:s.clock.prefs.hours?at:0,notified:0,result:"clear"};
     return saved;
@@ -963,7 +963,7 @@ dialog{padding:1rem 1rem .9rem}
       target:old?.changed?old.target:r.qty,picked:old?.picked||0,packed:0,waiting:old?.waiting||0,waitNotified:!!old?.waitNotified,hold:!!old?.hold,changed:!!old?.changed};});
     if(d.longId){o.longId=d.longId;o.longSource=d.longSource;if(d.ticketRead)o.ticketRead={...d.ticketRead};}
     else if(manualTicket(d)){o.longSource="manual";if(d.ticketRead)o.ticketRead={...d.ticketRead};}
-    learnCatalog(s,x.rows);
+    learnCatalog(s,x.rows,at);
     o.source=sourceOf(d);o.sourceManual=!!d.sourceManual;o.number=norm(d.number);o.printed=norm(d.printed);o.deliveryAt=d.deliveryAt||0;o.packNote=d.packNote||"";
     if(ready(o))stopPickClock(o);
     else if(o.due){o.minutes=budget(o.rows);o.due=(o.pickStart??o.start)+o.minutes*min;if(o.due>at)o.notified=false;}
@@ -1154,15 +1154,57 @@ dialog{padding:1rem 1rem .9rem}
     if(s.products.some(v=>v.id!==x.id&&(fullCode(x)&&fullCode(v)?key(x.code)===key(v.code):
       nameKey(x)===nameKey(v)&&(!x.code||!v.code||key(tail(x.code))===key(tail(v.code))))))fail("已有同一商品的对应关系，请编辑原条目。");
     replace(s.products,x);}
-  const catalogHit=(s,code)=>code&&code.length>=10?(s.catalog||[]).find(p=>key(p.code)===key(code)):null;
-  function learnCatalog(s,rows){s.catalog??=[];for(const r of rows){if(!fullCode(r)||!r.name||r.name==="待核对商品")continue;
-    const hit=catalogHit(s,r.code);if(hit){hit.name=r.name;hit.spec=r.spec||hit.spec||"";hit.seen=(hit.seen||1)+1;}
-    else s.catalog.push({code:r.code,name:r.name,spec:r.spec||"",seen:1});}
-    if(s.catalog.length>20000)s.catalog=s.catalog.slice(-20000);}
+  const lifetime=15*86400000, indexes=new WeakMap();
+  const identity=p=>JSON.stringify([key(p.name).replace(/\s+/g,""),key(p.spec).replace(/\s+/g,"")]);
+  const goodCode=c=>/^\d{10,14}$/.test(c);
+  function maintainCatalog(s,at=Date.now()){
+    const old=s.catalog||[],history=new Map(),migrate=s.catalogSchema!==2;
+    if(migrate)for(const o of s.orders||[])for(const r of o.rows||[]){
+      const t=o.finished||o.start;if(t&&t<=at&&fullCode(r)&&goodCode(r.code)&&(!history.has(r.code)||history.get(r.code).lastUsed<t))
+        history.set(r.code,{code:r.code,name:r.name,spec:r.spec||"",seen:1,lastUsed:t});
+    }
+    const source=migrate&&!old.length?[...history.values()]:old;
+    const byCode=new Map(),byName=new Map();
+    for(const p of source){
+      if(!goodCode(p.code)||!p.name||p.name==="待核对商品")continue;
+      if(!Number.isSafeInteger(p.lastUsed))p.lastUsed=history.get(p.code)?.lastUsed??at;
+      p.lastUsed=Math.min(at,p.lastUsed);
+      if(p.lastUsed<=at-lifetime)continue;
+      const k=identity(p),same=byName.get(k),prev=byCode.get(p.code);
+      if(same?.lastUsed>p.lastUsed||prev?.lastUsed>p.lastUsed)continue;
+      if(same)byCode.delete(same.code);
+      if(prev)byName.delete(identity(prev));
+      byCode.set(p.code,p);byName.set(k,p);
+    }
+    s.catalog=[...byCode.values()].slice(-20000);s.catalogSchema=2;
+    indexes.set(s.catalog,new Map(s.catalog.map(p=>[p.code,p])));
+    return migrate||old.length!==s.catalog.length;
+  }
+  function catalogHit(s,code,at=Date.now()){
+    if(!goodCode(code))return null;
+    if(!indexes.has(s.catalog))maintainCatalog(s,at);
+    const item=indexes.get(s.catalog).get(code);
+    return item?.lastUsed>at-lifetime?item:null;
+  }
+  function learnCatalog(s,rows,at=Date.now()){
+    maintainCatalog(s,at);
+    for(const r of rows){
+      if(!fullCode(r)||!goodCode(r.code)||!r.name||r.name==="待核对商品")continue;
+      const hit=catalogHit(s,r.code,at);
+      s.catalog.push({code:r.code,name:r.name,spec:r.spec||(hit?.name===r.name?hit.spec:"")||"",seen:(hit?.seen||0)+1,lastUsed:at});
+    }
+    maintainCatalog(s,at);
+  }
+  function matched(s,d){
+    if(d.entry!=="pack"||!d.number||!orderMark(d.number).source||!d.printed||!d.longId||d.longSource!=="photo"||!window.TicketCode.verified(d.ticketRead)||d.warning||d.remote)return false;
+    if(!d.rows.length||new Set(d.rows.map(r=>r.code)).size!==d.rows.length)return false;
+    if(!d.rows.every(r=>{const hit=catalogHit(s,r.code);return hit&&identity(r)===identity(hit)&&!r.uncertain&&!r.checks?.length}))return false;
+    const c=checks(d,s);return !c.errors.length&&!c.notes.length;
+  }
   function normalizeReceipt(s,j,part=false){
     if(!j||typeof j!=="object"||!Array.isArray(j.items)||(!part&&!j.items.length)||j.items.length>500)fail("识别结果缺少可用的商品行。请重拍，或手动建单。");
     if(j.multiple===true)fail("照片中有多张订单。请每次拍一张，避免把不同顾客的商品合在同一单。");
-    const d=draft();d.origin="photo";d.packNote=j.packNote||"";d.customerNote=j.customerNote||j.rawNote||"";d.noteBox=j.noteBox||null;
+    const d=draft();d.remote=!!j.remote;d.origin="photo";d.packNote=j.packNote||"";d.customerNote=j.customerNote||j.rawNote||"";d.noteBox=j.noteBox||null;
     if(j.ticketRead){d.ticketRead={...j.ticketRead};if(window.TicketCode.verified(d.ticketRead)){d.longId=d.ticketRead.print;d.longSource="photo";}}
     const text=v=>typeof v==="string"?v.trim():"";
     d.number=text(j.number);d.deliveryAt=parseDelivery(j.delivery_eta);d.printed=j.total_units==null?"":(typeof j.total_units==="number"||typeof j.total_units==="string"?String(j.total_units):"");
@@ -1171,6 +1213,7 @@ dialog{padding:1rem 1rem .9rem}
     d.source=orderMark(d.number).source;
     if(typeof j.incomplete!=="boolean"||typeof j.multiple!=="boolean")flags.push("识别结果未确认票面是否完整");
     if(j.incomplete===true)flags.push("票面可能被裁切，请核对原票行数");
+    if(j.remoteFailed)flags.push("远程识别失败，已保留本机结果");if(j.remote)flags.push("远程识别，请对照小票核实");
     if(j.secondReceipt)flags.push("照片里还有另一张票，已只读主票，请确认没读错票");
     if(j.totalMismatch)flags.push("逐行合计与票面总件数不符，红框行请对照原票");
     if(typeof j.number==="number"){d.number="";flags.push("单号需对照原票填写，保留前导零");}
@@ -1182,8 +1225,12 @@ dialog{padding:1rem 1rem .9rem}
         qty:(typeof q==="number"||typeof q==="string")?String(q):"",shelf:text(it.shelf).slice(0,40),
         zone:zones.includes(it.zone)?it.zone:"",uncertain:it.uncertain===true||typeof it.code==="number",box:it.box||null,checks:Array.isArray(it.checks)?it.checks.filter(c=>c&&c.label).slice(0,4):[],boxes:it.boxes||null});
       const known=catalogHit(s,r.code);
-      if(known){r.name=known.name;if(!r.spec)r.spec=known.spec||"";r.fromCatalog=true;
-        r.checks=(r.checks||[]).filter(c=>c.field!=="name");r.uncertain=r.checks.length>0;}
+      if(known){
+        const unresolved=r.uncertain&&!r.checks?.length;
+        const specMismatch=r.spec&&known.spec&&key(r.spec)!==key(known.spec);
+        if(specMismatch){r.uncertain=true;r.checks=[...(r.checks||[]),{field:"name",label:"规格与缓存不符"}];return r;}
+        r.name=known.name;if(!r.spec)r.spec=known.spec||"";r.fromCatalog=true;
+        r.checks=(r.checks||[]).filter(c=>c.field!=="name");r.uncertain=unresolved||r.checks.length>0;}
       if(text(it.category)&&text(it.category).length<=32)r.category=text(it.category);
       if(it.fragile===true)r.fragileHint=true;
       const hit=riskWords(s).find(w=>wordKey(w)===wordKey(text(it.risk_keyword)));
@@ -1236,7 +1283,7 @@ dialog{padding:1rem 1rem .9rem}
     if(toPack&&existing?.stage==="pick"&&existing.rows.some(r=>r.waiting||r.hold))fail("原单仍有待取或待处理商品，请先处理原单，再转入打包。");
     if(existing&&!refreshReceiptHints(existing,check.rows))fail("同号原单商品不同，请核对原始单号和商品明细。");
     const order=existing||create(s,d,at,automatic);
-    if(existing&&existing.stage!=="done"){if(d.longId)bindTicket(s,existing,d);if(d.deliveryAt&&!existing.deliveryAt)existing.deliveryAt=d.deliveryAt;}
+    if(existing&&existing.stage!=="done"){if(d.longId)bindTicket(s,existing,d);learnCatalog(s,check.rows,at);if(d.deliveryAt&&!existing.deliveryAt)existing.deliveryAt=d.deliveryAt;}
     if(toPack&&order.stage==="pick"){
       order.stage="pack";order.directPack=true;stopPickClock(order);
       if(s.priority===order.id)s.priority=null;
@@ -1497,6 +1544,9 @@ dialog{padding:1rem 1rem .9rem}
     }
     if(!merged.length)fail("整单没有可用的商品行。");d.rows=merged;
     const auto=joins.every(j=>j.certain)&&merged.length<=500&&totals.length<=1&&(!d.printed||whole(d.printed)===total(merged));
+    if(auto&&d.printed&&d.longId&&parts.some(p=>p.shippedTotal)&&etas.length<=1&&
+      parts.every(p=>!p.remote&&!p.remoteFailed&&!p.secondReceipt&&!p.multiple&&!p.totalConflict&&!p.ambiguousHeader)&&
+      joins.every(j=>j.overlap>=3))d.warning="";
     return {draft:d,joins,auto};
   }
   function validMeter(m){
@@ -1553,7 +1603,7 @@ dialog{padding:1rem 1rem .9rem}
     if(!uniq(s.orders)||new Set(activeKeys).size!==activeKeys.length)return false;
     return (s.active===null||s.orders.some(o=>o.id===s.active&&o.stage==="pack"))&&(s.priority===null||s.orders.some(o=>o.id===s.priority&&o.stage==="pick"));
   }
-  window.Terminal=Object.freeze({sources,sourceNames,zones,min,norm,key,ident,whole,tail,receiptCodeFromBarcode,validGTIN,fullCode,orderMark,cleanSource,sourceOf,matchingOrder,lookupRows,sameReceiptRows,refreshReceiptHints,batchDrafts,batchEntry,acceptBatchTicket,commitBatch,skuCount,repeatedSkus,budget,total,ref,area,fresh,row,draft,mapEntry,fillArea,suggestName,checks,create,correction,correct,get,line,ready,canSeal,eachPick,groups,startPack,editLine,undoPacking,seal,bindTicket,checkPaperLong,rescanTicket,manualTicket,saveArea,saveProduct,learnCatalog,catalogHit,normalizeReceipt,mergeReceipt,handling,packRequest,validSequence,packRows,packTotals,valid,fail,pickTimed,beginPicking,stopPickClock,packPriority,packQueue,startNext,canAutoPack,urgentOrder,urgentMinutes,parseDelivery,allowManualPack,defaultPackPrompt,localPackRules,ruleDescription,validRules,defaultRiskWords,riskWords,riskWord,parseRiskWords});
+  window.Terminal=Object.freeze({sources,sourceNames,zones,min,norm,key,ident,whole,tail,receiptCodeFromBarcode,validGTIN,fullCode,orderMark,cleanSource,sourceOf,matchingOrder,lookupRows,sameReceiptRows,refreshReceiptHints,batchDrafts,batchEntry,acceptBatchTicket,commitBatch,skuCount,repeatedSkus,budget,total,ref,area,fresh,row,draft,mapEntry,fillArea,suggestName,checks,create,correction,correct,get,line,ready,canSeal,eachPick,groups,startPack,editLine,undoPacking,seal,bindTicket,checkPaperLong,rescanTicket,manualTicket,saveArea,saveProduct,learnCatalog,maintainCatalog,matched,catalogHit,normalizeReceipt,mergeReceipt,handling,packRequest,validSequence,packRows,packTotals,valid,fail,pickTimed,beginPicking,stopPickClock,packPriority,packQueue,startNext,canAutoPack,urgentOrder,urgentMinutes,parseDelivery,allowManualPack,defaultPackPrompt,localPackRules,ruleDescription,validRules,defaultRiskWords,riskWords,riskWord,parseRiskWords});
 })();
 
 
@@ -2133,7 +2183,7 @@ const im=ctx.getImageData(0,0,canvas.width,canvas.height);
  function persist(x){if(memory)return;try{const last=localStorage.getItem(KEY);localStorage.setItem(KEY,JSON.stringify(x));if(last&&checkedState(last)){try{localStorage.setItem(BACK,last);}catch{}}}catch{unavailable();}}
  const skipWrite=Symbol("no state change");
  function change(fn,paint=true){
-   const run=async()=>{const update=()=>{const original=read();const x=JSON.parse(JSON.stringify(original));const out=fn(x);if(out===skipWrite){s=original;return out;}
+   const run=async()=>{const update=()=>{const original=read();const x=JSON.parse(JSON.stringify(original));const out=fn(x);if(x.catalogSchema!==2)T.maintainCatalog(x);if(out===skipWrite){s=original;return out;}
       if(!T.valid(x))throw Error("本次操作的数据不完整，已保留原记录。");
       x.revision=original.revision+1;persist(x);s=x;return out;};
      let result;if(navigator.locks?.request){let entered=false;try{result=await navigator.locks.request(KEY,()=>{entered=true;return update();});}catch(e){if(entered)throw e;result=update();}}else result=update();
@@ -3028,7 +3078,7 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
      const old=T.matchingOrder(x.orders.filter(o=>o.stage!=="done"),d);
      if(old){const check=T.checks(d,x);if(check.errors.length)T.fail(check.errors[0]);if(check.notes.length&&(automatic||!d.reviewed))T.fail("请先核对识别提示。");
        if(!T.refreshReceiptHints(old,check.rows))T.fail("同号原单的商品明细与本票不一致。请在原单里对照小票更正。");
-       if(d.longId)T.bindTicket(x,old,d);if(d.deliveryAt&&!old.deliveryAt)old.deliveryAt=d.deliveryAt;
+       T.learnCatalog(x,check.rows);if(d.longId)T.bindTicket(x,old,d);if(d.deliveryAt&&!old.deliveryAt)old.deliveryAt=d.deliveryAt;
        return old;}
    }
    return T.create(x,d,Date.now(),automatic);
@@ -3213,6 +3263,7 @@ const note=control("text",d.packNote||"",300);note.placeholder="如需加冰袋�
    if(retryTicket&&T.norm(d.number)&&draftNeedsTicket(d))return openScan("ticket",d.id,null,d);
  }
 
+ let remoteKey="";
  function photoScreen(overwrite=false,entry="pick",mode=scanMode){Local.warm?.();
    const previous=loadDraft();if(!overwrite&&usedDraft(previous))return show("existing","还有一份录单草稿",P("新小票读完后才会替换草稿。"),actions(button("另拍小票",()=>{photoQueues[entry].length=0;photoScreen(true,entry,mode);}),button("继续草稿",()=>editDraft(),"btn mainBtn")));
    const frames=photoQueues[entry];
@@ -3247,7 +3298,9 @@ if(busy||preparing||!frames.length)return;
        for(const [idx,fr] of frames.entries()){
          if(fr.result&&fr.resultMode===mode){fr.error=false;continue;}const abort=new AbortController();controller=abort;
          report("正在识别第 "+(idx+1)+"／"+frames.length+" 张…");
-try{const j=await Local.recognize(fr.data,abort.signal,multi,!multi&&frames.length>1,new Set((s.catalog||[]).map(p=>p.code)));
+try{const j=await Local.recognize(fr.data,abort.signal,multi,!multi&&frames.length>1,new Set((s.catalog||[]).filter(p=>T.catalogHit(s,p.code)).map(p=>p.code)),
+           remoteKey?async()=>{abort.signal.throwIfAborted();if(!remoteKey||!window.confirm("第 "+(idx+1)+" 张本机识别不完整。是否将这张完整小票发给 DeepSeek？可能含收件信息并产生费用。取消可保留本机结果。"))return null;
+             report("正在使用 DeepSeek 识别第 "+(idx+1)+" 张…");return remoteKey}:null);
 
            await window.TicketCode.readPhoto(fr.data,j,abort.signal);
            if(gen!==generation||sheetName!=="photo"||abort.signal.aborted)return;
@@ -3261,7 +3314,7 @@ try{const j=await Local.recognize(fr.data,abort.signal,multi,!multi&&frames.leng
          const good=frames.filter(fr=>fr.result&&fr.resultMode===mode&&!fr.error);
          if(!good.length){report(failures.join("　")+" 可保留照片重试。");return;}
          const drafts=good.flatMap(fr=>T.batchDrafts(s,fr.result,entry));
-         const result=await change(x=>{(x.inbox||=[]).push(...drafts);return x.auto?T.commitBatch(x,drafts.map(d=>d.id)):null;});
+         const result=await change(x=>{(x.inbox||=[]).push(...drafts);const ids=drafts.filter(d=>T.matched(x,d)).map(d=>d.id);return ids.length?T.commitBatch(x,ids):null;});
          const remaining=frames.filter(fr=>!good.includes(fr));frames.splice(0,frames.length,...remaining);
          if(gen!==generation||sheetName!=="photo")return;
          batchReview(result,failures.join("　"),entry);return;
@@ -3275,7 +3328,7 @@ try{const j=await Local.recognize(fr.data,abort.signal,multi,!multi&&frames.leng
    const camera=picker(true),gallery=picker(false);
    redraw();show("photo",entry==="pack"?"拍票打包":"拍小票建单",group("scanModes",...tabs),P(multi?"每张照片只拍一张票，可多选。":"拍全票头和商品。长票分段相邻至少重合 3 行。"),
 actions(camera.node,gallery.node),list,status,
-     actions(button("手动录入",()=>{const d=loadDraft()||T.draft();if(!d.editing&&!d.batch)d.entry=entry;editDraft(d);}),start),P("照片仅在本机处理。核对打包备注、实发数与尾码。","fine"));
+     actions(button("手动录入",()=>{const d=loadDraft()||T.draft();if(!d.editing&&!d.batch)d.entry=entry;editDraft(d);}),start),P("默认本机识别。仅本机失败且你同意时使用已配置的 DeepSeek。","fine"));
  }
  function batchReminder(){
    const buttons=[];
@@ -3312,7 +3365,13 @@ actions(camera.node,gallery.node),list,status,
        canAdd?button(entry==="pack"?"确认并打包":"批量建单",accept,"btn mainBtn"):button(entry==="pick"?"返回拣货":"查看打包单",leave,"btn mainBtn")));
  }
  async function acceptRecognition(d,entry){const c=T.checks(d,s);d.entry=entry;writeDraft(d);
-   if(s.auto&&!c.errors.length&&!c.notes.length){try{const o=await change(x=>submitTicket(x,d,true));afterTicket(d,o);}catch(e){editDraft(d);problem(e.message);}}
+   if(T.matched(s,d)){try{
+     const o=await change(x=>{
+       if(!T.matched(x,d))T.fail("商品缓存有变化，请核对。");
+       (x.inbox||=[]).push(d);return T.acceptBatchTicket(x,d,true).order;
+     });
+     clearReceiptDraft(d);photoQueues[entry].length=0;close();go("pack");toast(T.ref(o)+(o.stage==="done"?" 已封袋":s.active===o.id?" · 已匹配，开始装袋":" · 已加入打包队列"));
+   }catch(e){editDraft(d);problem(e.message);}}
    else return editDraft(d,true);
  }
  const joinRequests=new Set();
@@ -4123,7 +4182,12 @@ P("按关键词调整商品顺序，易碎品最后。","fine"),
    for(const a of s.areas)maps.append(button(a.shelf+" · "+a.zone+" → "+a.name,()=>mapForm("areas",a)));maps.append(button("＋ 增加货架默认项",()=>mapForm("areas"),"btn mainBtn compact"));
    const products=stack();for(const a of s.products){const b=button("",()=>mapForm("products",a),"mapProduct");b.append(E("strong","",a.name+(a.spec?" · "+a.spec:"")),productMeta(a));products.append(b);}
    products.append(button("＋ 增加具体商品",()=>mapForm("products"),"btn mainBtn compact"));
-const auth=P("小票和包装识别仅在本机运行。请逐单核实实际发货件数。");
+const secret=control("password","",250);secret.placeholder="输入本次使用的 API Key";secret.autocomplete="off";
+ const auth=stack(P("已缓存 "+(s.catalog||[]).length+" 款商品 · 15 天未使用自动移除。同名同规格保留最新编码。","fine"),
+ P("打包模式下，长单号交叉验证、商品编码和实发件数全部匹配时直接装袋。","fine"),
+ E("strong","","DeepSeek 备用识别 · "+(remoteKey?"已启用":"未启用")),field("仅限本次页面，刷新后清除",secret),
+ actions(button("本次启用",()=>{if(!secret.value.trim())T.fail("请先输入密钥");remoteKey=secret.value.trim();secret.value="";render()}),button("停用并清除",()=>{remoteKey="";secret.value="";render()})),
+ P("两次本机识别未读清后，逐张询问是否发送完整照片。可能包含个人信息并产生费用。远程结果需核对。","fine"));
 
 
 
@@ -4157,7 +4221,9 @@ toggle("中文语音 · 商品与两次打包备注",Local.enabled,async v=>{Loc
  }catch(e){problem(e.message||"无法读取备份。");}};up.click();}
  try{const probe=KEY+".probe";localStorage.setItem(probe,"1");localStorage.removeItem(probe);}catch{unavailable();}
 
- s=read();s.catalog??=[];if(!s.catalog.length&&s.orders.length){try{T.learnCatalog(s,s.orders.flatMap(o=>o.rows||[]));}catch{}}
+ s=read();
+ function sweep(){change(x=>T.maintainCatalog(x)?true:skipWrite,false).catch(e=>problem(e.message))}
+ sweep();setInterval(sweep,3600000);window.addEventListener("pageshow",sweep);
  Local.preload?.();
  if(s.active||s.mode==="packOnly"||s.orders.some(o=>o.stage==="pack")||s.inbox?.some(d=>T.batchEntry(d)==="pack"))page="pack";loadDraft();updateLists();render();tick();if(s.active&&!s.orders.find(o=>o.id===s.active)?.paused)focusNext();setInterval(tick,1000);
 })();
