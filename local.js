@@ -69,6 +69,7 @@ function parse(lines){
    }
    if(shipped===null&&prices.length>=2&&prices[0].v>0&&prices[1].v/prices[0].v>.5&&prices[1].v/prices[0].v<1.6){shipped=1;inferred=true}
    if(prices.length&&prices[prices.length-1].v===0&&ints.some(x=>x.star))shipped=0
+   if(shipped!==null&&(shipped>60||ordered!==null&&shipped>ordered&&shipped>20))shipped=null
    const name=flushName(),nameList=nameRows;nameRows=[];nameRowsCache=[]
    if(shipped===0){j.skippedZero++;continue}
    const score=Math.min(rows[k].score??1,...nameList.map(r=>r.score??1))
@@ -100,8 +101,8 @@ function boxOf(rs,W,H){
  const r=v=>Math.round(v*1000)/1000
  return {x:r(Math.max(0,x/W-.01)),y:r(Math.max(0,y/H-.004)),w:r(Math.min(1,(x2-x)/W+.02)),h:r(Math.min(1,(y2-y)/H+.008))}
 }
-async function read(file){
- const r=await (await import('./ocr.js')).read(file),rows=[]
+async function read(file,fast){
+ const m=await import('./ocr.js'),r=await (fast?m.readFast(file):m.read(file)),rows=[]
  const items=[...r.items].sort((a,b)=>Math.min(...a.poly.map(p=>p[1]))-Math.min(...b.poly.map(p=>p[1])))
  for(const item of items){
   const xs=item.poly.map(p=>p[0]),ys=item.poly.map(p=>p[1])
@@ -118,7 +119,15 @@ async function read(file){
  return lines
 }
 async function recognize(data,signal,multi,part){
- const lines=await read(await(await fetch(data)).blob());signal.throwIfAborted()
+ const blob=await(await fetch(data)).blob();
+ // Fast pass (PP-OCRv6 tiny): accept only when quantities reconcile with the
+ // printed total and few rows are uncertain; otherwise re-read with small.
+ try{
+  const fast=parse(await read(blob,true));signal.throwIfAborted();
+  const bad=fast.items.filter(i=>i.uncertain).length;
+  if(fast.items.length&&!fast.totalMismatch&&bad<=2){fast.fastPass=true;return fast;}
+ }catch(e){if(e.name==="AbortError")throw e;}
+ const lines=await read(blob);signal.throwIfAborted()
  const j=parse(lines)
  if(!part&&!j.items.length)throw Error("没读清商品列，请靠近拍摄或手动录入。")
  return j
@@ -130,7 +139,7 @@ function unlock(){try{ac??=new AudioContext();ac.resume()}catch{}}
 document.addEventListener("pointerdown",unlock,true)
 async function make(text){
  const url=new URL("tts/"+encodeURIComponent(text),location.href)
- let cache;try{cache=await caches.open("pack-voices-1");const res=await cache.match(url);if(res)return new Float32Array(await res.arrayBuffer())}catch{}
+ let cache;try{cache=await caches.open("pack-voices-2");const res=await cache.match(url);if(res)return new Float32Array(await res.arrayBuffer())}catch{}
  const pcm=await new Promise((resolve,reject)=>{
  w??=new Worker("./voice.js",{type:"module"})
  const id=++seq,t=setTimeout(()=>{w?.terminate();w=null;reject(Error("合成超时"))},40000)
@@ -149,9 +158,13 @@ function say(txt,important=false){
  const token=epoch
  return chain=chain.then(async()=>{
  if(token!==epoch||!important&&last!==txt)return
- const data=await get(txt);if(token!==epoch||!important&&last!==txt)return
+ const segs=txt.split(/(?<=[。！？；])/).map(x=>x.trim()).filter(Boolean);
+ const parts=[];for(const seg of segs){parts.push(await get(seg));if(token!==epoch)return;}
+ const gap=Math.round(22050*.38),data=new Float32Array(parts.reduce((a,p)=>a+p.length,0)+gap*Math.max(0,parts.length-1));
+ let off=0;for(const p of parts){data.set(p,off);off+=p.length+gap;}
+ if(token!==epoch||!important&&last!==txt)return
  if(!ac||ac.state!=="running")throw Error("请点按屏幕后重播")
- const buf=ac.createBuffer(1,data.length,16000);buf.copyToChannel(data,0)
+ const buf=ac.createBuffer(1,data.length,22050);buf.copyToChannel(data,0)
  const a=source=ac.createBufferSource();a.guideItem=!important;a.buffer=buf;a.connect(ac.destination)
  await new Promise(ok=>{a.onended=ok;a.start()})
  }).catch(e=>{const el=document.querySelector("#speechStatus");if(el)el.textContent="语音不可用，请看文字 · "+e.message;else console.warn(e)})
@@ -184,7 +197,8 @@ navigator.serviceWorker?.addEventListener("message",e=>{
 })
 if("serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").then(reg=>{
  reg.installing?.addEventListener("statechange",e=>{if(e.target.state==="redundant")update("缓存安装失败，请检查空间并刷新")})
- navigator.serviceWorker.ready.then(r=>{if(!reg.installing&&!reg.waiting)r.active?.postMessage("check")})
+ navigator.serviceWorker.ready.then(r=>{if(!reg.installing&&!reg.waiting)r.active?.postMessage("check");
+ if(!window.crossOriginIsolated&&navigator.serviceWorker.controller){const n=+(sessionStorage.packCoi||0);if(n<3){sessionStorage.packCoi=n+1;location.reload();}}})
 }).catch(()=>update("未能安装离线缓存，请使用本机 HTTP 服务")) 
 else update("请从 localhost 或 HTTPS 打开")
 return {notes,parse,score,read,recognize,say,guide,get,unlock,stop,warm(){import("./ocr.js").then(m=>m.warm?.()).catch(()=>{})},get enabled(){return enabled},set enabled(x){enabled=x;stop();localStorage.packSpeech=x?"on":"off"},get status(){return status},get progress(){return progress},async install(){if(installPrompt){await installPrompt.prompt();installPrompt=null}else alert("在 Chrome 菜单选择「添加到主屏幕」→「安装」。若无安装选项，请在独立 Chrome 窗口中打开。")}}

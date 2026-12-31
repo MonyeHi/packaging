@@ -155,7 +155,7 @@ main{padding-bottom:3rem}.flow{display:grid;gap:.8rem;min-width:0}.columns{displ
 .ticketRow label,.pair label{min-width:0}.ticketRow input,.ticketRow select,.pair input,.pair select{min-width:0}.flow label+.pair,.pair+.pair,.ticketRow .pair{margin-top:.35rem}
 .sheetButtons .btn{width:100%}.stickyFoot{background:var(--white);border-top:1px solid var(--line);padding:.6rem 0 .05rem;margin-top:.65rem}
 dialog{width:min(96vw,680px);scrollbar-gutter:stable}.sheethead{position:sticky;top:-1.15rem;background:var(--white);z-index:2;padding:.35rem 0}.sheethead .close{flex-shrink:0}.error{border-left:3px solid #a14c24;background:#fff0e2;color:#6e2d0d;padding:.55rem .7rem;border-radius:.25rem;margin:.45rem 0}
-.photo{display:block;max-width:100%;max-height:65vh;object-fit:contain;margin:.4rem auto}.photoWrap{position:relative;margin:.4rem auto;width:fit-content;max-width:100%}.photoWrap .photo{margin:0}.ocrBox{position:absolute;border:2px solid rgba(30,140,60,.55);border-radius:4px;background:rgba(30,140,60,.08);padding:0;min-height:0}.ocrBox.bad{border-color:#d43a2a;background:rgba(212,58,42,.14)}.ocrBox.flash{outline:4px solid #ffb020;z-index:2}.ocrTag{position:absolute;top:-1.15rem;left:-2px;background:#d43a2a;color:#fff;font-size:.72rem;font-weight:700;padding:.05rem .35rem;border-radius:.3rem;white-space:nowrap}.rowBad{border-color:#d43a2a!important;background:#fff4f1!important}.locateBtn{color:#b3261a;font-weight:700}.minor{color:var(--muted);font-size:.88rem}.btn.compact{padding:.46rem .68rem;font-size:.9rem}.doneRow{background:#eef2e9}.armed{border-left:4px solid #b67b32}.badges{display:flex;gap:.35rem;flex-wrap:wrap;margin:.25rem 0}
+.photo{display:block;max-width:100%;max-height:65vh;object-fit:contain;margin:.4rem auto}.photoWrap{position:relative;margin:.4rem auto;width:fit-content;max-width:100%}.photoWrap .photo{margin:0}.ocrBox{position:absolute;border:2px solid rgba(30,140,60,.55);border-radius:4px;background:rgba(30,140,60,.08);padding:0;min-height:0}.ocrBox.bad{border-color:#d43a2a;background:rgba(212,58,42,.14)}.ocrBox.flash{outline:4px solid #ffb020;z-index:2}.ocrTag{position:absolute;top:-1.15rem;left:-2px;background:#d43a2a;color:#fff;font-size:.72rem;font-weight:700;padding:.05rem .35rem;border-radius:.3rem;white-space:nowrap}.rowBad{border-color:#d43a2a!important;background:#fff4f1!important}.checkNav{position:sticky;bottom:4.6rem;z-index:3;display:flex;gap:.6rem;align-items:center;justify-content:space-between;background:#7a1f14;color:#fff;border-radius:.7rem;padding:.45rem .45rem .45rem .9rem;margin:.6rem 0;box-shadow:0 4px 16px #0003}.checkNav button{background:#fff;color:#7a1f14;border:0;border-radius:.55rem;min-height:44px;padding:.4rem .9rem;font-weight:750}.rowFlash{outline:4px solid #ffb020!important;outline-offset:2px}.locateBtn{color:#b3261a;font-weight:700}.minor{color:var(--muted);font-size:.88rem}.btn.compact{padding:.46rem .68rem;font-size:.9rem}.doneRow{background:#eef2e9}.armed{border-left:4px solid #b67b32}.badges{display:flex;gap:.35rem;flex-wrap:wrap;margin:.25rem 0}
 .packCheck{display:flex;width:100%;text-align:left;align-items:flex-start;gap:.64rem;padding:.25rem 0;min-height:52px}.checkBox{flex:none;border:2px solid #49705c;border-radius:.22rem;min-width:1.4rem;height:1.4rem;color:#fff;font-size:1rem;line-height:1.22;text-align:center;font-weight:800;margin-top:.12rem}.isChecked{background:var(--green)}.packLabel{display:block;flex:1;min-width:0;overflow-wrap:anywhere}
 .packQty{flex:none;font-size:1.04rem;font-weight:760}.fold{border-top:1px solid var(--line);margin-top:.55rem}.fold summary{line-height:1.5}.formLabel{margin-top:.5rem}
 .SOProw{border-bottom:1px solid var(--line);padding:.55rem 0}.SOProw strong{display:block;color:var(--green);font-size:1.02rem}.SOProw p{font-size:1rem}.doc h3{font-size:1.03rem}.checkCount{font-variant-numeric:tabular-nums}.toast{z-index:8}
@@ -1978,7 +1978,7 @@ const im=ctx.getImageData(0,0,canvas.width,canvas.height);
  }
  function stack(...n){return group("stack",...n);}
  function toast(message){const n=$("toast");n.textContent=message;n.hidden=false;$("live").textContent=message;clearTimeout(toastTimer);toastTimer=setTimeout(()=>n.hidden=true,3400);}
- function problem(message){if($("sheet").open){const n=$("modalError");if(n){n.hidden=false;n.textContent=message;n.scrollIntoView({block:"nearest"});return;}}toast(message);}
+ function problem(message){toast(message);}
  const photoQueues={pick:[],pack:[]};
  let focusBack=null,sheetBack=null,scanMode="single";
  function stopPhoto(){if(controller){controller.abort();controller=null;}photoSeq++;}
@@ -2984,16 +2984,34 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
    const source=select([["auto","自动识别"],["","未指定"],...T.sources.map(v=>[v,T.sourceNames[v]])],d.sourceManual?T.cleanSource(d.source):"auto");
    const num=control("text",d.number,120),total=control("text",d.printed,9),short=E("strong","shortNumber","—");
    num.placeholder="如 W-001，可粘贴完整单号";num.spellcheck=false;num.autocapitalize="characters";total.inputMode="numeric";total.placeholder="选填";
-   const stats=P("","summaryText"),status=P("","error"),ack=inline("已对照原票核实提示项",d.reviewed);status.setAttribute("role","status");
+   const stats=P("","summaryText"),status=P("","sr"),ack=inline("已对照原票核实提示项",d.reviewed);status.setAttribute("role","status");
    const host=E("div","draftForm"), submit=button(d.editing?"保存更正":d.entry==="pack"?"准备打包":"建单计时",async()=>{
+     const c=T.checks(d,s);
+     if(c.errors.length||(c.notes.length&&!d.reviewed)){
+       if(!jumpBad(0))ack[0].scrollIntoView({block:"center",behavior:"smooth"});
+       toast(c.errors[0]||"请先核对红框行，再勾选已核对。");return;}
      const o=await change(x=>submitTicket(x,d));await afterTicket(d,o);
    },"btn mainBtn wide"),rowsWrap=E("div");
+   let checkIdx=-1;const checkLabel=E("strong","",""),checkBtn=button("下一个待核对 ↓",()=>jumpBad(checkIdx+1),"");
+   const checkNav=group("checkNav",checkLabel,checkBtn);checkNav.hidden=true;
+   const badIdxs=()=>d.rows.map((r,i)=>(r.uncertain||!T.whole(r.qty))?i:-1).filter(i=>i>=0);
+   function jumpBad(n){const bad=badIdxs();if(!bad.length)return false;
+     checkIdx=((n%bad.length)+bad.length)%bad.length;const i=bad[checkIdx];
+     const el=rowsWrap.children[i];if(!el)return false;
+     el.querySelector("details")&&(el.querySelector("details").open=true);
+     el.scrollIntoView({block:"center",behavior:"smooth"});
+     el.classList.add("rowFlash");setTimeout(()=>el.classList.remove("rowFlash"),2000);
+     checkLabel.textContent="待核对 "+(checkIdx+1)+" / "+bad.length+" · 第 "+(i+1)+" 行";
+     return true;}
+   function updateCheckNav(c){const bad=badIdxs();checkNav.hidden=!bad.length;
+     if(bad.length&&checkIdx<0)checkLabel.textContent="有 "+bad.length+" 行待核对";
+     ack[0].hidden=!(c.notes.length||bad.length);}
    function refresh(){const c=T.checks(d,s),cnt=T.skuCount(c.rows.filter(r=>r.name||r.code));stats.textContent=T.total(c.rows)+" 件 · "+cnt+" 种商品"+(d.entry==="pack"?"":" · 拣货 "+(10+Math.max(0,cnt-10))+" 分钟");
      const mark=T.orderMark(d.number),guess=mark.letter?mark.source:T.cleanSource(d.sourceHint);
      short.textContent=mark.short||"—";source.disabled=!!mark.source;if(mark.source){source.value="auto";d.sourceManual=false;d.source=mark.source;}source.children[0].textContent=guess?T.sourceNames[guess]+" · 自动":d.number?"未指定 · 自动":"自动识别";
      const errors=d.origin==="photo"?c.errors:c.errors.filter(e=>!e.includes("请填写")&&!e.includes("件数须为"));
-     status.textContent=[...errors,...c.notes].slice(0,5).join("　");status.hidden=!status.textContent;
-     ack[0].hidden=!c.notes.length;ack[1].checked=d.reviewed;submit.disabled=false;}
+     status.textContent=[...errors,...c.notes].slice(0,5).join("　");updateCheckNav(c);
+     ack[1].checked=d.reviewed;submit.disabled=false;}
    function changed(){d.reviewed=false;writeDraft(d);refresh();}
    source.onchange=()=>{d.sourceManual=source.value!=="auto";d.source=d.sourceManual?source.value:(T.orderMark(d.number).source||d.sourceHint||"");changed();};
    const identity=E("div");const drawIdentity=()=>identity.replaceChildren(ticketField(d,changed));drawIdentity();
@@ -3030,11 +3048,12 @@ const note=control("text",d.packNote||"",300);note.placeholder="如需加冰袋�
  const readout=button("🔊 朗读备注和全部商品",()=>{Local.unlock();const parts=[];const nt=[d.packNote,d.customerNote].filter(Boolean).join("。");if(nt)parts.push("顾客备注。"+nt);d.rows.forEach((r,i)=>parts.push("第"+(i+1)+"行，"+(r.name||"待核对商品")+"，"+(T.whole(r.qty)?r.qty+"件":"件数待核对")));const bad=d.rows.filter(r=>r.uncertain||!T.whole(r.qty)).length;if(bad)parts.push("其中"+bad+"行待核对，已在原票上红框标出");Local.say(parts.join("。")+"。",true);},"secondary");
  const notes=stack(readout,field("打包备注 · 开始和装齐时播报",note),d.customerNote?P("其他备注（也会播报） · "+d.customerNote,"fine"):null);
    host.append(field("小票单号",num),readback,notes,identity,deliveryFields(d.deliveryAt,d.editing?T.get(s,d.editing).start:Date.now(),v=>{d.deliveryAt=v;changed();}),group("receiptTotals",field("票面总件数",total),stats),rowsWrap,
-     actions(button("添加商品",()=>{if(d.rows.length>=500)T.fail("一单最多 500 行。");d.rows.push(T.row());rowCards();changed();rowsWrap.lastElementChild?.scrollIntoView({block:"start"});}),button("重新拍票",()=>photoScreen(false,d.entry))),paste,status,ack[0],
+     actions(button("添加商品",()=>{if(d.rows.length>=500)T.fail("一单最多 500 行。");d.rows.push(T.row());rowCards();changed();rowsWrap.lastElementChild?.scrollIntoView({block:"start"});}),button("重新拍票",()=>photoScreen(false,d.entry))),paste,status,ack[0],checkNav,
      group("stickyFoot draftActions",actions(discard,submit)));
    const packingNote=d.origin==="photo"&&d.entry==="pack"?P("按原票行序核对商品。点「准备打包」后显示装袋顺序。","fine"):null;
    if(d.origin==="photo"&&!d.batch&&window.__spokenDraft!==d.id){window.__spokenDraft=d.id;const nt=[d.packNote,d.customerNote].filter(Boolean).join("。");const bad=d.rows.filter(r=>r.uncertain||!T.whole(r.qty)).length;Local.unlock();Local.say((nt?"顾客备注。"+nt+"。":"")+"共"+d.rows.length+"行商品"+(bad?"，"+bad+"行待核对，红框已标出":"")+"。",true);}
    show("draft",d.editing?"对照小票更正":d.origin==="photo"?"核对小票识别结果":reviewForSwitch===d.id?"核对小票":"手动建单",packingNote,d.origin==="photo"&&!d.batch?imageView(frames,0,d.rows,d.noteBox):null,host);refresh();
+   if(d.origin==="photo"&&badIdxs().length)requestAnimationFrame(()=>setTimeout(()=>jumpBad(0),60));
    if(retryTicket&&T.norm(d.number)&&draftNeedsTicket(d))return openScan("ticket",d.id,null,d);
  }
 

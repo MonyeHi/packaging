@@ -2,14 +2,14 @@
 // Updating the app only replaces the code cache; model files already on the
 // device are migrated/reused and never re-downloaded unless their size
 // changed (i.e. the model itself was replaced).
-const assets={"NOTICE.txt":48015,"app192.png":4007,"code.js":44087,"piper_phonemize.wasm":635212,"rec.tar.0":8350720,"app512.png":3168,"app.webmanifest":416,"voice.js":139544,"voice.json":4164,"voice.onnx.0":10314406,"ocr.js":10536855,"ort-wasm-simd-threaded.wasm":11210254,"det.tar":4843520,"zxing_reader.wasm":958792,"voice.onnx.1":10314407,"piper_phonemize.data.0":9038624,"piper_phonemize.data.1":9038625,"ort-wasm-simd-threaded.mjs":20856,"rec.tar.1":8350720,"index.html":290901,"local.js":13532};
-const models=new Set(["det.tar","rec.tar.0","rec.tar.1","voice.onnx.0","voice.onnx.1","piper_phonemize.data.0","piper_phonemize.data.1","piper_phonemize.wasm","ort-wasm-simd-threaded.wasm","ort-wasm-simd-threaded.mjs","zxing_reader.wasm","ocr.js","voice.js","voice.json"]);
+const assets={"NOTICE.txt":48016,"app192.png":4007,"app512.png":3168,"app.webmanifest":416,"code.js":44087,"det.tar":9891840,"det-tiny.tar":1792000,"g2p.js":293270,"index.html":292580,"local.js":14586,"ocr.js":10536959,"ort-wasm-simd-threaded.mjs":20856,"ort-wasm-simd-threaded.wasm":11210254,"rec.tar.0":7106560,"rec.tar.1":7106560,"rec.tar.2":7106560,"rec-tiny.tar":4526080,"voice.js":139231,"voice.json":4433,"zxing_reader.wasm":958792,"voice.onnx.0":7902748,"voice.onnx.1":7902748,"voice.onnx.2":7902748,"voice.onnx.3":7902748,"voice.onnx.4":7902748,"voice.onnx.5":7902748,"voice.onnx.6":7902748,"voice.onnx.7":7902748};
+const models=new Set(["det.tar", "det-tiny.tar", "rec.tar.0", "rec.tar.1", "rec.tar.2", "rec-tiny.tar", "ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs", "zxing_reader.wasm", "ocr.js", "voice.js", "voice.json", "g2p.js", "voice.onnx.0", "voice.onnx.1", "voice.onnx.2", "voice.onnx.3", "voice.onnx.4", "voice.onnx.5", "voice.onnx.6", "voice.onnx.7"]);
 // Model cache name derives from model sizes: a replaced model (size change)
 // gets a fresh cache, but unchanged files are copied over, not re-downloaded.
 const modelTag=[...models].sort().map(f=>f+":"+assets[f]).join("|");
 let mh=0;for(let i=0;i<modelTag.length;i++)mh=(mh*31+modelTag.charCodeAt(i))>>>0;
 const MODEL_CACHE="pp-models-"+mh.toString(16);
-const CODE_CACHE="pp-code-077cddb4ba2d";
+const CODE_CACHE="pp-code-4a6eefdbdc26";
 const core=["index.html","app.webmanifest","app512.png","app192.png","local.js","code.js"];
 const totalBytes=Object.values(assets).reduce((a,b)=>a+b,0);
 const totalFiles=Object.keys(assets).length;
@@ -105,14 +105,21 @@ self.addEventListener("fetch",e=>{
  const file=u.href.slice(root.length).split("?")[0]||"index.html";
  if(!Object.hasOwn(assets,file))return;
  e.respondWith((async()=>{
+  // Cross-origin isolation headers (GitHub Pages cannot set them): unlocks
+  // SharedArrayBuffer so ONNX wasm can use multiple threads.
+  const coi=r=>{if(!r)return r;const h=new Headers(r.headers);
+   h.set("Cross-Origin-Opener-Policy","same-origin");
+   h.set("Cross-Origin-Embedder-Policy","require-corp");
+   h.set("Cross-Origin-Resource-Policy","same-origin");
+   return new Response(r.body,{status:r.status,statusText:r.statusText,headers:h});};
   const cache=await caches.open(cacheNameFor(file));
   const hit=await cache.match("./"+file);
-  if(hit)return hit;
+  if(hit)return coi(hit);
   // Model may still live in a previous cache during an update: serve it
   // from there instead of hitting the network.
-  if(models.has(file)){const any=await caches.match("./"+file);if(any)return any}
+  if(models.has(file)){const any=await caches.match("./"+file);if(any)return coi(any)}
   const r=await fetch(e.request);
   if(r.ok)cache.put("./"+file,r.clone()).catch(()=>{});
-  return r;
+  return coi(r);
  })());
 });
