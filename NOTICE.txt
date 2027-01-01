@@ -1,5 +1,4 @@
 Local components
-PP-OCRv6 small detection and recognition and PaddleOCR.js (PaddlePaddle, Apache 2.0), OpenCV.js (Apache 2.0)
 ONNX Runtime Web (Microsoft, MIT)
 ZXing-C++ (Apache 2.0), zxing-wasm
 Piper zh_CN-huayan-medium model and config (rhasspy/piper-voices, zh/zh_CN/huayan/medium).

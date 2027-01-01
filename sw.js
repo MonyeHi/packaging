@@ -2,14 +2,14 @@
 // Updating the app only replaces the code cache; model files already on the
 // device are migrated/reused and never re-downloaded unless their size
 // changed (i.e. the model itself was replaced).
-const assets={"NOTICE.txt":48016,"app192.png":4007,"app512.png":3168,"app.webmanifest":416,"code.js":44087,"det.tar":9891840,"det-tiny.tar":1792000,"g2p.js":293298,"index.html":315425,"local.js":22052,"ocr.js":10537181,"ort-wasm-simd-threaded.mjs":20856,"ort-wasm-simd-threaded.wasm":11210254,"rec.tar.0":7106560,"rec.tar.1":7106560,"rec.tar.2":7106560,"rec-tiny.tar":4526080,"voice.js":139651,"voice.json":4433,"zxing_reader.wasm":958792,"voice.onnx.0":9453077,"voice.onnx.1":9453077,"voice.onnx.2":9453077,"voice.onnx.3":9453077,"voice.onnx.4":9453077,"voice.onnx.5":9453077,"voice.onnx.6":9453077,"voice.onnx.7":9453073,"vocoder.onnx":3749714,"lexicon.txt":1363705,"tokens.txt":19591,"matcha-g2p.js":8072};
-const models=new Set(["det.tar", "det-tiny.tar", "rec.tar.0", "rec.tar.1", "rec.tar.2", "rec-tiny.tar", "ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs", "zxing_reader.wasm", "ocr.js", "voice.js", "voice.json", "g2p.js", "voice.onnx.0", "voice.onnx.1", "voice.onnx.2", "voice.onnx.3", "voice.onnx.4", "voice.onnx.5", "voice.onnx.6", "voice.onnx.7","vocoder.onnx","lexicon.txt","tokens.txt"]);
+const assets={"NOTICE.txt": 47907, "app192.png": 4007, "app512.png": 3168, "app.webmanifest": 416, "code.js": 44087, "g2p.js": 293298, "index.html": 316489, "local.js": 14900, "ort-wasm-simd-threaded.mjs": 20856, "ort-wasm-simd-threaded.wasm": 11210254, "voice.js": 139651, "voice.json": 4433, "zxing_reader.wasm": 958792, "voice.onnx.0": 9453077, "voice.onnx.1": 9453077, "voice.onnx.2": 9453077, "voice.onnx.3": 9453077, "voice.onnx.4": 9453077, "voice.onnx.5": 9453077, "voice.onnx.6": 9453077, "voice.onnx.7": 9453073, "vocoder.onnx": 3749714, "lexicon.txt": 1363705, "tokens.txt": 19591, "matcha-g2p.js": 8072};
+const models=new Set(["ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs", "zxing_reader.wasm", "voice.js", "voice.json", "g2p.js", "voice.onnx.0", "voice.onnx.1", "voice.onnx.2", "voice.onnx.3", "voice.onnx.4", "voice.onnx.5", "voice.onnx.6", "voice.onnx.7", "vocoder.onnx", "lexicon.txt", "tokens.txt"]);
 // Model cache name derives from model sizes: a replaced model (size change)
 // gets a fresh cache, but unchanged files are copied over, not re-downloaded.
 const modelTag=[...models].sort().map(f=>f+":"+assets[f]).join("|");
 let mh=0;for(let i=0;i<modelTag.length;i++)mh=(mh*31+modelTag.charCodeAt(i))>>>0;
 const MODEL_CACHE="pp-models-"+mh.toString(16);
-const CODE_CACHE="pp-code-202161195b92";
+const CODE_CACHE="pp-code-af574c0aa534";
 const core=["index.html","app.webmanifest","app512.png","app192.png","local.js","code.js"];
 const totalBytes=Object.values(assets).reduce((a,b)=>a+b,0);
 const totalFiles=Object.keys(assets).length;
@@ -91,7 +91,7 @@ function prepare(){return job??=(async()=>{
  try{
   for(const file of extra)await save(file,true);
   progress.phase="完成";progress.downloadedBytes=downloadedBytes;progress.file="";reportProgress();
-  await report(progress.reusedBytes>=totalBytes*0.9&&downloadedBytes<totalBytes*0.1?"应用与模型已缓存 · 可离线使用（模型复用，未重新下载）":"应用与模型已缓存 · 可离线使用");
+  await report(progress.reusedBytes>=totalBytes*0.9&&downloadedBytes<totalBytes*0.1?"语音与扫码已缓存 · 图片识别需联网（模型复用，未重新下载）":"语音与扫码已缓存 · 图片识别需联网");
  }catch(e){await report("基础工作台已缓存 · 模型未存全，请保持本机服务或网络连接。"+e.message)}
 })().finally(()=>job=null)}
 self.addEventListener("install",e=>e.waitUntil(prepare()));
@@ -100,6 +100,10 @@ self.addEventListener("message",e=>{
  if(e.data==="progress")e.waitUntil(reportProgress());
 });
 self.addEventListener("activate",e=>e.waitUntil((async()=>{
+ for(const k of await caches.keys())if(k.startsWith("pp-")&&k!==MODEL_CACHE&&k!==CODE_CACHE){
+   const stale=await caches.open(k);
+   for(const f of ["ocr.js", "det.tar", "det-tiny.tar", "rec-tiny.tar", "rec.tar.0", "rec.tar.1", "rec.tar.2"])await stale.delete("./"+f);
+ }
  await migrateModels();
  const mc=await caches.open(MODEL_CACHE);
  let complete=true;

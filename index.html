@@ -1202,7 +1202,7 @@ dialog{padding:1rem 1rem .9rem}
     maintainCatalog(s,at);
   }
   function matched(s,d){
-    if(d.entry!=="pack"||!d.number||!orderMark(d.number).source||!d.printed||!d.longId||d.longSource!=="photo"||!window.TicketCode.verified(d.ticketRead)||d.warning||d.remote)return false;
+    if(d.entry!=="pack"||!d.number||!orderMark(d.number).source||!d.printed||!d.longId||d.longSource!=="photo"||!window.TicketCode.verified(d.ticketRead)||d.warning)return false;
     if(!d.rows.length||new Set(d.rows.map(r=>r.code)).size!==d.rows.length)return false;
     if(!d.rows.every(r=>{const hit=catalogHit(s,r.code);return hit&&identity(r)===identity(hit)&&!r.uncertain&&!r.checks?.length}))return false;
     const c=checks(d,s);return !c.errors.length&&!c.notes.length;
@@ -1210,7 +1210,7 @@ dialog{padding:1rem 1rem .9rem}
   function normalizeReceipt(s,j,part=false){
     if(!j||typeof j!=="object"||!Array.isArray(j.items)||(!part&&!j.items.length)||j.items.length>500)fail("识别结果缺少可用的商品行。请重拍，或手动建单。");
     if(j.multiple===true)fail("照片中有多张订单。请每次拍一张，避免把不同顾客的商品合在同一单。");
-    const d=draft();d.remote=!!j.remote;d.origin="photo";d.packNote=j.packNote||"";d.customerNote=j.customerNote||"";d.noteBox=j.noteBox||null;
+    const d=draft();d.origin="photo";d.packNote=j.packNote||"";d.customerNote=j.customerNote||"";d.noteBox=j.noteBox||null;
     if(j.ticketRead){d.ticketRead={...j.ticketRead};if(window.TicketCode.verified(d.ticketRead)){d.longId=d.ticketRead.print;d.longSource="photo";}}
     const text=v=>typeof v==="string"?v.trim():"";
     d.number=text(j.number);d.deliveryAt=parseDelivery(j.delivery_eta);d.printed=j.total_units==null?"":(typeof j.total_units==="number"||typeof j.total_units==="string"?String(j.total_units):"");
@@ -1219,7 +1219,7 @@ dialog{padding:1rem 1rem .9rem}
     d.source=orderMark(d.number).source;
     if(typeof j.incomplete!=="boolean"||typeof j.multiple!=="boolean")flags.push("识别结果未确认票面是否完整");
     if(j.incomplete===true)flags.push("票面可能被裁切，请核对原票行数");
-    if(j.remoteFailed)flags.push("远程识别失败，已保留本机结果");if(j.remote)flags.push("远程识别，请对照小票核实");
+
     if(j.secondReceipt)flags.push("照片里还有另一张票，已只读主票，请确认没读错票");
     if(j.totalMismatch)flags.push("逐行合计与票面总件数不符，红框行请对照原票");
     if(typeof j.number==="number"){d.number="";flags.push("单号需对照原票填写，保留前导零");}
@@ -1234,6 +1234,9 @@ dialog{padding:1rem 1rem .9rem}
       if(known){
         const unresolved=r.uncertain&&!r.checks?.length;
         const specMismatch=r.spec&&known.spec&&key(r.spec)!==key(known.spec);
+        if(j.remote&&it.name&&it.name!=="待核对商品"&&!r.checks.some(c=>c.field==="name")&&key(it.name)!==key(known.name)&&Local.score(it.name,known.name)<.45&&Local.score(known.name,it.name)<.45){
+          r.uncertain=true;r.checks.push({field:"name",label:"品名与缓存不符"});return r;
+        }
         if(specMismatch){r.uncertain=true;r.checks=[...(r.checks||[]),{field:"name",label:"规格与缓存不符"}];return r;}
         r.name=known.name;if(!r.spec)r.spec=known.spec||"";r.fromCatalog=true;
         r.checks=(r.checks||[]).filter(c=>c.field!=="name");r.uncertain=unresolved||r.checks.length>0;}
@@ -1551,7 +1554,7 @@ dialog{padding:1rem 1rem .9rem}
     if(!merged.length)fail("整单没有可用的商品行。");d.rows=merged;
     const auto=joins.every(j=>j.certain)&&merged.length<=500&&totals.length<=1&&(!d.printed||whole(d.printed)===total(merged));
     if(auto&&d.printed&&d.longId&&parts.some(p=>p.shippedTotal)&&etas.length<=1&&
-      parts.every(p=>!p.remote&&!p.remoteFailed&&!p.secondReceipt&&!p.multiple&&!p.totalConflict&&!p.ambiguousHeader)&&
+      parts.every(p=>!p.incomplete&&!p.secondReceipt&&!p.multiple&&!p.totalConflict&&!p.ambiguousHeader)&&
       joins.every(j=>j.overlap>=3))d.warning="";
     return {draft:d,joins,auto};
   }
@@ -2170,6 +2173,7 @@ const im=ctx.getImageData(0,0,canvas.width,canvas.height);
  $("sheet").addEventListener("cancel",e=>{if(sheetName==="draft")Local.stop();if(sheetBack){e.preventDefault();sheetBack();}});
  $("sheet").addEventListener("close",()=>{
    if($("sheet").open)return;
+   if(sheetName==="match")matchRequest?.abort();
    if(sheetName==="productSearch")stopProductSearch();if(sheetName==="photo")stopPhoto();if(sheetName==="join")stopJoin();if(sheetName==="scan")stopScan();
    sheetName="";reviewForSwitch="";generation++;
    if(packToolsOpen)$("packTools").focus({preventScroll:true});else if(focusBack?.isConnected)focusBack.focus({preventScroll:true});
@@ -2290,14 +2294,21 @@ function announceWork(){
  Local.guide(o?.id||(pick?"pick":""),orderNote(o),o&&T.canSeal(o),line(rows[0]),line(rows[1]))
 }
 document.addEventListener("pointerup",()=>setTimeout(announceWork,150),true)
+let matchRequest=null;
 function photoMatch(){
  const input=control("file");input.accept="image/*";input.capture="environment"
  input.onchange=async()=>{if(!input.files.length)return
- show("match","本机读取包装文字",P("正在核对品名和规格…"))
- try{const text=(await Local.read(input.files[0])).join(" ")
- if(sheetName!=="match")return
+ const credential=await availableSecret()
+ if(!credential)return problem("请先在设置中保存 DeepSeek 密钥。")
+ if(!window.confirm("将这张商品包装照片发给 DeepSeek 识别？可能产生费用。"))return
+ show("match","DeepSeek 包装识别",P("正在核对品名和规格…"))
+ const gen=generation,abort=new AbortController();matchRequest=abort
+ try{const data=await V.prepare(input.files[0])
+ if(sheetName!=="match"||generation!==gen)return
+ const text=await Local.readText(data,abort.signal,credential)
+ if(sheetName!=="match"||generation!==gen)return
  const hits=searchRows().filter(({row:r})=>Local.score(r.name,text)>.42||r.code?.length>=8&&text.includes(r.code))
- show("match","包装核对",P(hits.length?"可能匹配 · 请核对规格和条码，未自动勾选":"未匹配，请扫码确认"),...productResultCards(hits),fold("识别文字",P(text)))}catch(e){problem(e.message)}}
+ show("match","包装核对",P(hits.length?"可能匹配 · 请核对规格和条码，未自动勾选":"未匹配，请扫码确认"),...productResultCards(hits),fold("识别文字",P(text)))}catch(e){if(sheetName==="match"&&generation===gen)show("match","包装识别失败",P(e.message),button("返回",close))}finally{if(matchRequest===abort)matchRequest=null}}
  input.click()
 }
 function noteBanner(o){const txt=orderNote(o);const b=button("顾客备注 · "+txt+"　▶ 重播",()=>{Local.unlock();Local.say(txt,true)});b.style.cssText="background:#fff1da;color:#803408;border-color:#dda965;text-align:left;white-space:normal;overflow-wrap:anywhere";return b}
@@ -3121,7 +3132,7 @@ display(rows.filter(h=>Local.score(query,h.row.name+h.row.spec)>.48),"本机近�
      if(choose&&value)digits.setAttribute("aria-label","使用"+label+" "+value);
      return group("ticketReading",E("span","fine",label),digits);
    }
-   return group("ticketReadings",registered?line("本单登记长号",registered):null,line("本机识别 印刷数字",read?.print),line("本机扫码",read?.bar));
+   return group("ticketReadings",registered?line("本单登记长号",registered):null,line("DeepSeek 印刷数字",read?.print),line("本机扫码",read?.bar));
  }
  function manualTicketReview(target,{read=target.ticketRead,sealing=false,back,accept}){
    const expected=target.longId||"",values=[...new Set([read?.print,read?.bar,expected].filter(Boolean))];
@@ -3351,7 +3362,7 @@ const note=control("text",d.packNote||"",300);note.placeholder="如需加冰袋�
    try{return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:record.iv},record.key,record.data))}
    catch{toast("本机密钥无法读取，请到设置重新保存。");return ""}
  }
- function photoScreen(overwrite=false,entry="pick",mode=scanMode){Local.warm?.();
+ function photoScreen(overwrite=false,entry="pick",mode=scanMode){
    const previous=loadDraft();if(!overwrite&&usedDraft(previous))return show("existing","还有一份录单草稿",P("新小票读完后才会替换草稿。"),actions(button("另拍小票",()=>{photoQueues[entry].length=0;photoScreen(true,entry,mode);}),button("继续草稿",()=>editDraft(),"btn mainBtn")));
    const frames=photoQueues[entry];
    scanMode=mode;const multi=mode==="batch";
@@ -3369,7 +3380,7 @@ const list=E("div","frames");
      line.lastElementChild.append(ops);list.append(line);});
      camera.choose.textContent=frames.length?"继续拍摄":"拍摄小票";camera.choose.disabled=gallery.choose.disabled=busy||preparing;
      tabs.forEach(b=>b.disabled=busy||preparing);
-     start.disabled=busy||preparing||!frames.length;start.textContent=busy?"正在识别…":multi?"识别多单":frames.length>1?"识别长票 · "+frames.length+" 张":"识别小票";
+     start.disabled=busy||preparing||!frames.length;start.textContent=busy?"正在识别…":"DeepSeek 识别"+(frames.length>1?" · "+frames.length+" 张":"");
    }
    function picker(camera){const input=control("file");input.accept="image/*";if(camera)input.setAttribute("capture","environment");else input.multiple=true;input.hidden=true;
      const choose=button(camera?"拍摄小票":"相册选图",()=>{if(!busy&&!preparing)input.click();});input.setAttribute("aria-label",camera?"拍一张小票":"选择小票图片");
@@ -3382,13 +3393,16 @@ const list=E("div","frames");
 if(busy||preparing||!frames.length)return;
      const gen=generation;busy=true;redraw();const failures=[];
      try{
+       const pending=frames.filter(fr=>!fr.result||fr.resultMode!==mode).length;
+       const credential=pending?await availableSecret():"";
+       if(gen!==generation||sheetName!=="photo")return;
+       if(pending&&!credential){report("请先在「设置 → 小票识别」保存 DeepSeek 密钥，或手动录入。");return}
+       if(pending&&navigator.onLine===false){report("识别需要联网，可先手动录入。");return}
+       if(pending&&!window.confirm("将 "+pending+" 张小票原图发送到 DeepSeek 识别，可能产生费用。请确认已遮挡顾客个人信息。"))return;
        for(const [idx,fr] of frames.entries()){
          if(fr.result&&fr.resultMode===mode){fr.error=false;continue;}const abort=new AbortController();controller=abort;
          report("正在识别第 "+(idx+1)+"／"+frames.length+" 张…");
-try{const j=await Local.recognize(fr.data,abort.signal,multi,!multi&&frames.length>1,new Set((s.catalog||[]).filter(p=>T.catalogHit(s,p.code)).map(p=>p.code)),
-           async()=>{const credential=await availableSecret();abort.signal.throwIfAborted();if(!credential||!window.confirm("第 "+(idx+1)+" 张本机识别不完整。是否将这张完整小票发给 DeepSeek？可能含收件信息并产生费用。取消可保留本机结果。"))return null;
-             report("正在使用 DeepSeek 识别第 "+(idx+1)+" 张…");return credential});
-
+         try{const j=await Local.recognize(fr.data,abort.signal,credential,!multi&&frames.length>1);
            await window.TicketCode.readPhoto(fr.data,j,abort.signal);
            if(gen!==generation||sheetName!=="photo"||abort.signal.aborted)return;
            if(multi)T.batchDrafts(s,j,entry);else T.normalizeReceipt(s,j,frames.length>1);fr.result=j;fr.resultMode=mode;fr.error=false;
@@ -3415,7 +3429,7 @@ try{const j=await Local.recognize(fr.data,abort.signal,multi,!multi&&frames.leng
    const camera=picker(true),gallery=picker(false);
    redraw();show("photo",entry==="pack"?"拍票打包":"拍小票建单",group("scanModes",...tabs),P(multi?"每张照片只拍一张票，可多选。":"拍全票头和商品。长票分段相邻至少重合 3 行。"),
 actions(camera.node,gallery.node),list,status,
-     actions(button("手动录入",()=>{const d=loadDraft()||T.draft();if(!d.editing&&!d.batch)d.entry=entry;editDraft(d);}),start),P("默认本机识别。仅本机失败且你同意时使用已配置的 DeepSeek。","fine"));
+     actions(button("手动录入",()=>{const d=loadDraft()||T.draft();if(!d.editing&&!d.batch)d.entry=entry;editDraft(d);}),start),P("照片将发给 DeepSeek，请遮挡顾客姓名、电话和地址。","fine"));
  }
  function batchReminder(){
    const buttons=[];
@@ -4017,13 +4031,16 @@ function diagnosticsSections(){
  const fill=document.createElement("div");fill.id="offlineProgressFill";fill.style.cssText="height:100%;width:0%;background:#14532d;border-radius:7px;transition:width .3s"
  bar.append(fill)
  if(Local.progress){const p=Local.progress,pct=p.totalBytes?Math.min(100,Math.floor(p.doneBytes/p.totalBytes*100)):0;fill.style.width=pct+"%";bar.setAttribute("aria-valuenow",pct)}
- const test=P("首次加载模型需要一点时间。","fine");test.id="speechStatus"
- const run=async()=>{test.textContent="正在检查中文模型…"
+ const test=P("小票与包装识别需要联网。","fine");test.id="speechStatus"
+ const run=async()=>{const key=await availableSecret()
+ if(!key){test.textContent="请先在小票识别中保存 DeepSeek 密钥。";return}
+ if(!window.confirm("向 DeepSeek 发送一张生成的测试图？可能产生费用。"))return
+ test.textContent="正在测试 DeepSeek…"
  try{const c=document.createElement("canvas");c.width=640;c.height=180;const g=c.getContext("2d");g.fillStyle="white";g.fillRect(0,0,640,180);g.fillStyle="black";g.font="36px sans-serif";g.fillText("顾客备注 请加冰袋",30,65);g.fillText("123456789012  2  2",30,130)
- const txt=await Local.read(await new Promise(ok=>c.toBlob(ok)))
- test.textContent="识别结果 · "+(txt.join(" / ")||"未检出文字")
+ const txt=await Local.readText(c.toDataURL("image/jpeg",.94),new AbortController().signal,key)
+ test.textContent="识别结果 · "+(txt||"未检出文字")
  }catch(e){test.textContent="识别失败 · "+e.message}}
- return {tests:section("离线工作台",stack(status,bar,actions(button("安装应用",Local.install),button("扫码测试",()=>openScan("test"))),actions(button("识别测试",run),button("语音测试",async()=>{Local.unlock();test.textContent="生成中文语音…";try{await Local.get("请加冰袋。");await Local.get("牛奶，两件。");test.textContent="语音已缓存";Local.say("请加冰袋。",true);Local.say("牛奶，两件。",true)}catch(e){test.textContent="语音失败 · "+e.message}})),test,button("拍包装核对商品",photoMatch)))}
+ return {tests:section("工作台测试",stack(status,bar,actions(button("安装应用",Local.install),button("扫码测试",()=>openScan("test"))),actions(button("DeepSeek 测试",run),button("语音测试",async()=>{Local.unlock();test.textContent="生成中文语音…";try{await Local.get("请加冰袋。");await Local.get("牛奶，两件。");test.textContent="语音已缓存";Local.say("请加冰袋。",true);Local.say("牛奶，两件。",true)}catch(e){test.textContent="语音失败 · "+e.message}})),test,button("拍包装核对商品",photoMatch)))}
 }
 
 
@@ -4270,10 +4287,10 @@ P("按关键词调整商品顺序，易碎品最后。","fine"),
    const products=stack();for(const a of s.products){const b=button("",()=>mapForm("products",a),"mapProduct");b.append(E("strong","",a.name+(a.spec?" · "+a.spec:"")),productMeta(a));products.append(b);}
    products.append(button("＋ 增加具体商品",()=>mapForm("products"),"btn mainBtn compact"));
 const secret=control("password","",250);secret.placeholder="输入新的 API Key";secret.autocomplete="off";secret.spellcheck=false;
- const keyStatus=E("strong","","DeepSeek 备用识别");
+ const keyStatus=E("strong","","DeepSeek 图像识别");
  async function showKeyStatus(){
    const saved=await vault("get").then(Boolean).catch(()=>false);
-   keyStatus.textContent="DeepSeek 备用识别 · "+(remoteKey?"本次启用":saved?"已保存到本机":"未启用");
+   keyStatus.textContent="DeepSeek 图像识别 · "+(remoteKey?"本次启用":saved?"已保存到本机":"未启用");
  }
  void showKeyStatus();
  const getInput=()=>{const value=secret.value.trim();if(!value||/\s/.test(value))T.fail("请填写有效的密钥。");return value};
@@ -4287,7 +4304,7 @@ const secret=control("password","",250);secret.placeholder="输入新的 API Key
  keyStatus,field("DeepSeek API Key",secret),
  actions(saveKey,button("清除密钥",async()=>{remoteKey="";secret.value="";await vault("delete");await showKeyStatus();toast("本机密钥已清除。")})),
  fold("更多选项",button("仅本次使用",async()=>{remoteKey=getInput();secret.value="";await showKeyStatus();toast("刷新后恢复本机设置。")}),P("本机密钥不会随订单导出。请仅在私人设备上保存。","fine")),
- P("两次本机识别未读清后，逐张询问是否发送完整照片。可能包含个人信息并产生费用。远程结果需核对。","fine"));
+ P("小票和商品包装照片均由 DeepSeek 联网识别，可能产生费用。扫码、语音和手动录入可离线使用。","fine"));
 
 
 
