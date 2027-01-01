@@ -2168,7 +2168,7 @@ const im=ctx.getImageData(0,0,canvas.width,canvas.height);
    $("sheetBody").replaceChildren(err,...nodes.filter(Boolean));if(!dlg.open){if(inlineScan){if(dlg.show)dlg.show();else dlg.open=true;}else dlg.showModal();}dlg.scrollTop=0;
    if(inlineScan)dlg.scrollIntoView?.({block:"start"});else $("closeSheet").focus({preventScroll:true});
  }
- function close(){if(sheetName==="draft"&&$("sheet").open)Local.stop();if(sheetName==="productSearch")stopProductSearch();if(sheetName==="join")stopJoin();if(sheetName==="scan")stopScan();if($("sheet").open)$("sheet").close();}
+ function close(){if(sheetName==="photo")stopPhoto();if(sheetName==="draft"&&$("sheet").open)Local.stop();if(sheetName==="productSearch")stopProductSearch();if(sheetName==="join")stopJoin();if(sheetName==="scan")stopScan();if($("sheet").open)$("sheet").close();}
  $("closeSheet").onclick=()=>sheetBack?sheetBack():close();
  $("sheet").addEventListener("cancel",e=>{if(sheetName==="draft")Local.stop();if(sheetBack){e.preventDefault();sheetBack();}});
  $("sheet").addEventListener("close",()=>{
@@ -2300,7 +2300,6 @@ function photoMatch(){
  input.onchange=async()=>{if(!input.files.length)return
  const credential=await availableSecret()
  if(!credential)return problem("请先在设置中保存 DeepSeek 密钥。")
- if(!window.confirm("将这张商品包装照片发给 DeepSeek 识别？可能产生费用。"))return
  show("match","DeepSeek 包装识别",P("正在核对品名和规格…"))
  const gen=generation,abort=new AbortController();matchRequest=abort
  try{const data=await V.prepare(input.files[0])
@@ -3372,7 +3371,7 @@ const note=control("text",d.packNote||"",300);note.placeholder="如需加冰袋�
 const list=E("div","frames");
    const report=msg=>{status.hidden=!msg;status.textContent=msg;};
    function redraw(){list.replaceChildren();frames.forEach((fr,i)=>{
-     const thumb=E("img","thumb");thumb.src=fr.data;thumb.alt="第 "+(i+1)+" 张小票";const tag=fr.resultMode===mode&&fr.result?"已识别":fr.error===mode?"待重试":"待识别";
+     const thumb=E("img","thumb");thumb.src=fr.data;thumb.alt="第 "+(i+1)+" 张小票";const tag=fr.resultMode===mode&&fr.result?"已识别":fr.error===mode?"待重试":busy?"识别中":"待识别";
      const line=group("frame",thumb,group("stack",E("strong","","第 "+(i+1)+" 张 · "+tag)));
      const ops=actions();const move=(to)=>{if(busy||preparing)return;[frames[i],frames[to]]=[frames[to],frames[i]];redraw();};
      if(i)ops.append(button("上移",()=>move(i-1),"secondary"));if(i<frames.length-1)ops.append(button("下移",()=>move(i+1),"secondary"));
@@ -3391,26 +3390,42 @@ const list=E("div","frames");
    }
    const start=button("识别这张小票",async()=>{
 if(busy||preparing||!frames.length)return;
-     const gen=generation;busy=true;redraw();const failures=[];
+     const gen=generation,abort=new AbortController();controller=abort;
+     const live=()=>!abort.signal.aborted&&gen===generation&&sheetName==="photo"&&$("sheet").open;
+     busy=true;redraw();const failures=[];
      try{
        const pending=frames.filter(fr=>!fr.result||fr.resultMode!==mode).length;
        const credential=pending?await availableSecret():"";
-       if(gen!==generation||sheetName!=="photo")return;
+       if(!live())return;
        if(pending&&!credential){report("请先在「设置 → 小票识别」保存 DeepSeek 密钥，或手动录入。");return}
        if(pending&&navigator.onLine===false){report("识别需要联网，可先手动录入。");return}
-       if(pending&&!window.confirm("将 "+pending+" 张小票原图发送到 DeepSeek 识别，可能产生费用。请确认已遮挡顾客个人信息。"))return;
-       for(const [idx,fr] of frames.entries()){
-         if(fr.result&&fr.resultMode===mode){fr.error=false;continue;}const abort=new AbortController();controller=abort;
-         report("正在识别第 "+(idx+1)+"／"+frames.length+" 张…");
-         try{const j=await Local.recognize(fr.data,abort.signal,credential,!multi&&frames.length>1);
-           await window.TicketCode.readPhoto(fr.data,j,abort.signal);
-           if(gen!==generation||sheetName!=="photo"||abort.signal.aborted)return;
-           if(multi)T.batchDrafts(s,j,entry);else T.normalizeReceipt(s,j,frames.length>1);fr.result=j;fr.resultMode=mode;fr.error=false;
-         }catch(e){if(gen!==generation||sheetName!=="photo")return;fr.error=mode;const message="第 "+(idx+1)+" 张："+(e.name==="AbortError"?"已停止。":e.message);
-           if(!multi)throw Error(message);failures.push(message);}
-         finally{if(controller===abort)controller=null;}redraw();
+       let completed=frames.length-pending,decoding=Promise.resolve();
+       const progress=()=>report("DeepSeek 识别 · 已处理 "+completed+" / "+frames.length+" 张"+(failures.length?" · "+failures.length+" 张待重试":""));
+       progress();
+       async function processPhoto(fr,idx){
+         if(fr.result&&fr.resultMode===mode){fr.error=false;return}
+         fr.error=false;
+         try{
+           const j=await Local.recognize(fr.data,abort.signal,credential,!multi&&frames.length>1);
+           if(!live())return;
+           // Share one local decoder without serializing the network requests.
+           const decoded=decoding.then(()=>live()?window.TicketCode.readPhoto(fr.data,j,abort.signal):undefined);
+           decoding=decoded.catch(()=>{});
+           await decoded;
+           if(!live())return;
+           if(multi)T.batchDrafts(s,j,entry);else T.normalizeReceipt(s,j,frames.length>1);
+           fr.result=j;fr.resultMode=mode;fr.error=false;
+         }catch(e){
+           if(!live())return;
+           fr.error=mode;
+           const message="第 "+(idx+1)+" 张："+(e.name==="AbortError"?"已停止。":e.message);
+           if(!multi)throw Error(message);
+           failures.push(message);
+         }finally{if(live()){completed++;progress();redraw()}}
        }
-       if(gen!==generation||sheetName!=="photo")return;
+       if(multi)await Promise.all(frames.map(processPhoto));
+       else for(const [idx,fr] of frames.entries()){if(!live())return;await processPhoto(fr,idx)}
+       if(!live())return;
        if(multi){
          const good=frames.filter(fr=>fr.result&&fr.resultMode===mode&&!fr.error);
          if(!good.length){report(failures.join("　")+" 可保留照片重试。");return;}
@@ -3424,12 +3439,12 @@ if(busy||preparing||!frames.length)return;
        if(parts.length>1&&!m.auto){joinScreen(parts,entry,m);return;}
        await acceptRecognition(m.draft,entry);
      }catch(e){if(gen===generation&&sheetName==="photo")report(e.message+" 已成功读取的照片会保留。");}
-     finally{busy=false;if(gen===generation)redraw();}
+     finally{if(controller===abort)controller=null;busy=false;if(gen===generation)redraw();}
    },"btn mainBtn wide");
    const camera=picker(true),gallery=picker(false);
-   redraw();show("photo",entry==="pack"?"拍票打包":"拍小票建单",group("scanModes",...tabs),P(multi?"每张照片只拍一张票，可多选。":"拍全票头和商品。长票分段相邻至少重合 3 行。"),
+   redraw();show("photo",entry==="pack"?"拍票打包":"拍小票建单",group("scanModes",...tabs),P(multi?"每张照片一单，多选后并行识别。":"拍全票头和商品。长票分段相邻至少重合 3 行。"),
 actions(camera.node,gallery.node),list,status,
-     actions(button("手动录入",()=>{const d=loadDraft()||T.draft();if(!d.editing&&!d.batch)d.entry=entry;editDraft(d);}),start),P("照片将发给 DeepSeek，请遮挡顾客姓名、电话和地址。","fine"));
+     actions(button("手动录入",()=>{const d=loadDraft()||T.draft();if(!d.editing&&!d.batch)d.entry=entry;editDraft(d);}),start),P("点击识别即发送到 DeepSeek，请遮挡顾客姓名、电话和地址。","fine"));
  }
  function batchReminder(){
    const buttons=[];
@@ -4034,7 +4049,6 @@ function diagnosticsSections(){
  const test=P("小票与包装识别需要联网。","fine");test.id="speechStatus"
  const run=async()=>{const key=await availableSecret()
  if(!key){test.textContent="请先在小票识别中保存 DeepSeek 密钥。";return}
- if(!window.confirm("向 DeepSeek 发送一张生成的测试图？可能产生费用。"))return
  test.textContent="正在测试 DeepSeek…"
  try{const c=document.createElement("canvas");c.width=640;c.height=180;const g=c.getContext("2d");g.fillStyle="white";g.fillRect(0,0,640,180);g.fillStyle="black";g.font="36px sans-serif";g.fillText("顾客备注 请加冰袋",30,65);g.fillText("123456789012  2  2",30,130)
  const txt=await Local.readText(c.toDataURL("image/jpeg",.94),new AbortController().signal,key)

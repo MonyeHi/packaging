@@ -2,14 +2,14 @@
 // Updating the app only replaces the code cache; model files already on the
 // device are migrated/reused and never re-downloaded unless their size
 // changed (i.e. the model itself was replaced).
-const assets={"NOTICE.txt": 47907, "app192.png": 4007, "app512.png": 3168, "app.webmanifest": 416, "code.js": 44087, "g2p.js": 293298, "index.html": 316489, "local.js": 14900, "ort-wasm-simd-threaded.mjs": 20856, "ort-wasm-simd-threaded.wasm": 11210254, "voice.js": 139651, "voice.json": 4433, "zxing_reader.wasm": 958792, "voice.onnx.0": 9453077, "voice.onnx.1": 9453077, "voice.onnx.2": 9453077, "voice.onnx.3": 9453077, "voice.onnx.4": 9453077, "voice.onnx.5": 9453077, "voice.onnx.6": 9453077, "voice.onnx.7": 9453073, "vocoder.onnx": 3749714, "lexicon.txt": 1363705, "tokens.txt": 19591, "matcha-g2p.js": 8072};
+const assets={"NOTICE.txt": 47907, "app192.png": 4007, "app512.png": 3168, "app.webmanifest": 416, "code.js": 44087, "g2p.js": 293298, "index.html":316827, "local.js": 14900, "ort-wasm-simd-threaded.mjs": 20856, "ort-wasm-simd-threaded.wasm": 11210254, "voice.js": 139651, "voice.json": 4433, "zxing_reader.wasm": 958792, "voice.onnx.0": 9453077, "voice.onnx.1": 9453077, "voice.onnx.2": 9453077, "voice.onnx.3": 9453077, "voice.onnx.4": 9453077, "voice.onnx.5": 9453077, "voice.onnx.6": 9453077, "voice.onnx.7": 9453073, "vocoder.onnx": 3749714, "lexicon.txt": 1363705, "tokens.txt": 19591, "matcha-g2p.js": 8072};
 const models=new Set(["ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs", "zxing_reader.wasm", "voice.js", "voice.json", "g2p.js", "voice.onnx.0", "voice.onnx.1", "voice.onnx.2", "voice.onnx.3", "voice.onnx.4", "voice.onnx.5", "voice.onnx.6", "voice.onnx.7", "vocoder.onnx", "lexicon.txt", "tokens.txt"]);
 // Model cache name derives from model sizes: a replaced model (size change)
 // gets a fresh cache, but unchanged files are copied over, not re-downloaded.
 const modelTag=[...models].sort().map(f=>f+":"+assets[f]).join("|");
 let mh=0;for(let i=0;i<modelTag.length;i++)mh=(mh*31+modelTag.charCodeAt(i))>>>0;
 const MODEL_CACHE="pp-models-"+mh.toString(16);
-const CODE_CACHE="pp-code-af574c0aa534";
+const CODE_CACHE="pp-code-2b59ce74b446";
 const core=["index.html","app.webmanifest","app512.png","app192.png","local.js","code.js"];
 const totalBytes=Object.values(assets).reduce((a,b)=>a+b,0);
 const totalFiles=Object.keys(assets).length;
